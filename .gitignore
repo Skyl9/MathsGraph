@@ -18,8 +18,11 @@ pip-delete-this-directory.txt
 
 # Logs et fichiers temporaires
 *.log
+*.log.*
 *.tmp
 *.swp
+.DS_Store
+.pytest_cache/
 
 # Sorties de tests
 htmlcov/
@@ -40,7 +43,6 @@ coverage.xml
 
 # Dump SQL
 *.sql
-!/.env
 
 Bunch of thing/test_main.http
 Sandbox.py

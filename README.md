@@ -107,6 +107,21 @@ uv run ruff check .    # Vérifier le code
 uv run ruff check --fix . # Corriger automatiquement
 ```
 
+## 🧰 Scripts de maintenance
+
+Les scripts qui écrivent dans la base sont limités à `ENVIRONMENT=development` et à une base locale. Ils demandent aussi une confirmation explicite :
+
+```bash
+uv run python scripts/populate_dev_db.py --confirm-write
+uv run python scripts/index_concepts.py --confirm-write
+```
+
+La sauvegarde PostgreSQL utilise `DB_NAME` et `DB_USER` s'ils sont définis. `BACKUP_DIR` permet de choisir sa destination. La purge des anciennes sauvegardes est désactivée par défaut ; l'activer seulement après vérification avec `PURGE_OLD_BACKUPS=true` et `RETENTION_DAYS`.
+
+```bash
+bash scripts/backup_db.sh
+```
+
 ---
 
 ## 🔒 Sécurité et Bonnes Pratiques
