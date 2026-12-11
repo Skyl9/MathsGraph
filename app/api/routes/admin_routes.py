@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_admin_payload
-from app.core.redis_client import redis_db
+from app.core.redis_client import invalidate_graph_cache
 from app.db.database import get_db
 from app.schemas import Response
 from app.schemas.admin import Stat, ConceptForAdmin, RecentActivityItem
@@ -90,7 +90,7 @@ async def recalculate_graph_layout(
     await LayoutService(db).recalculate_positions()
     await db.commit()
     logger.debug(f"Route POST /{router.prefix}/recalculate-graph exécutée avec succès")
-    await redis_db.delete("mathgraph:data")
+    await invalidate_graph_cache()
     return {"error": None, "data": "Graphe recalculé avec succès", "success": True, "meta": None}
 
 

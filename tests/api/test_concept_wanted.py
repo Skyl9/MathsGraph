@@ -16,7 +16,7 @@ async def test_get_wanted_concepts_empty(async_client: AsyncClient, db_session: 
 
 
 @pytest.mark.asyncio
-async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_session: AsyncSession):
+async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_session: AsyncSession, setup_test_type):
     # Créer une catégorie
     cat = Category(nom="Topologie")
     db_session.add(cat)

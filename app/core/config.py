@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     DB_NAME: str = "app_db"
     DB_URL_ENV: str | None = Field(default=None, validation_alias="DATABASE_URL")
     DBTESTLINK: str | None = None
-    REDIS_URL: str = "redis://localhost:6379"
+    REDIS_URL: str | None = None
 
     # E-mail
     SMTP_HOST: str = "smtp.gmail.com"
@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     BACKEND_CORS_ORIGINS: list[str] = ["*"]
 
     # Frontend URL (utilisé pour les liens dans les emails)
-    FRONTEND_URL: str = "http://localhost:8000"
+    FRONTEND_URL: str = "http://localhost:3000"
     NEW_FRONTEND_URL: str = "https://mathsgraph.com"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
@@ -88,10 +88,8 @@ def get_settings() -> Settings:
         settings.TESTING = False
         if settings.BACKEND_CORS_ORIGINS == ["*"]:
             settings.BACKEND_CORS_ORIGINS = ["http://localhost:3000", "http://localhost:8080", "http://localhost:8000"]
-        if settings.FRONTEND_URL == "http://localhost:8000":
-            settings.FRONTEND_URL = "http://localhost:8000"
     else:  # production
-        if settings.FRONTEND_URL == "http://localhost:8000":
+        if settings.FRONTEND_URL == "http://localhost:3000":
             settings.FRONTEND_URL = "https://mathsgraphfrontend-production.up.railway.app"
         settings.DEBUG = False
         settings.TESTING = False

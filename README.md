@@ -6,7 +6,8 @@ Bienvenue dans le dépôt backend du projet **MathsGraph**. Il s'agit d'une API 
 
 - **Framework :** [FastAPI](https://fastapi.tiangolo.com/) (Python 3.13+)
 - **Base de Données :** PostgreSQL 16 avec [SQLAlchemy 2.0](https://docs.sqlalchemy.org/en/20/) (Mode Asynchrone `AsyncSession`) et driver `psycopg` (v3)
-- **Mise en cache & Rate-Limiting :** Redis 7
+- **Cache facultatif :** Redis 7; sans Redis, les requêtes utilisent PostgreSQL
+- **Rate-Limiting :** SlowAPI avec stockage mémoire
 - **Gestionnaire de paquets :** [`uv`](https://docs.astral.sh/uv/)
 - **Validation des données :** Pydantic v2
 - **Authentification :** JWT (JSON Web Tokens) & Bcrypt
@@ -42,10 +43,10 @@ tests/               # Tests unitaires et d'intégration automatisés (Pytest)
 ## 🚀 Installation & Lancement en local
 
 ### 1. Prérequis
-- Python 3.12+
+- Python 3.13+
 - `uv` installé (`pip install uv` ou via brew/curl)
 - Une base de données PostgreSQL locale (ou Docker)
-- Redis (facultatif)
+- Redis (facultatif, uniquement pour activer le cache)
 
 ### 2. Cloner et Installer les dépendances
 
@@ -73,16 +74,24 @@ ACCESS_TOKEN_EXPIRE_MINUTES=1440
 NEW_FRONTEND_URL=http://localhost:8000
 ```
 
-### 4. Lancer l'application
-Démarrez le serveur de développement avec rechargement à chaud :
+### 4. Démarrer PostgreSQL et lancer l'application
+Depuis la racine du dépôt, le Compose de développement démarre PostgreSQL sans ajouter Redis :
 
 ```bash
-uv run fastapi dev app/main.py
-# ou
-uv run uvicorn app.main:app --reload
+docker compose -f docker-compose.dev.yml up -d postgres
+```
+
+Démarrez ensuite l'API avec rechargement à chaud :
+
+```bash
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 L'API sera disponible sur `http://127.0.0.1:8000`. 
 📚 **La documentation Swagger interactive sera générée sur `http://127.0.0.1:8000/docs`.**
+
+Pour activer le cache local plus tard, démarrez aussi Redis avec `docker compose -f docker-compose.dev.yml --profile cache up -d redis`, puis définissez `REDIS_URL=redis://localhost:6379` dans `.env`.
+
+Les instructions de démarrage frontend/backend et la cartographie Railway sont dans [`docs/environnement.md`](docs/environnement.md).
 
 ---
 
@@ -116,7 +125,7 @@ uv run python scripts/populate_dev_db.py --confirm-write
 uv run python scripts/index_concepts.py --confirm-write
 ```
 
-La sauvegarde PostgreSQL utilise `DB_NAME` et `DB_USER` s'ils sont définis. `BACKUP_DIR` permet de choisir sa destination. La purge des anciennes sauvegardes est désactivée par défaut ; l'activer seulement après vérification avec `PURGE_OLD_BACKUPS=true` et `RETENTION_DAYS`.
+La sauvegarde PostgreSQL utilise `DB_NAME` et `DB_USER` s'ils sont définis. Par défaut, elle écrit dans `../_archive/database-snapshots/Annexe math_graph`; `BACKUP_DIR` permet de choisir une autre destination. La purge des anciennes sauvegardes est désactivée par défaut ; l'activer seulement après vérification avec `PURGE_OLD_BACKUPS=true` et `RETENTION_DAYS`.
 
 ```bash
 bash scripts/backup_db.sh

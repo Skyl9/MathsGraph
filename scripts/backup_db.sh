@@ -5,7 +5,7 @@ BACKEND_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MATHGRAPH_ROOT="$(cd "${BACKEND_ROOT}/.." && pwd)"
 DB_NAME="${DB_NAME:-math_graph}"
 DB_USER="${DB_USER:-${USER:-postgres}}"
-BACKUP_DIR="${BACKUP_DIR:-${MATHGRAPH_ROOT}/Annexe math_graph/dump db mathgraph}"
+BACKUP_DIR="${BACKUP_DIR:-${MATHGRAPH_ROOT}/_archive/database-snapshots/Annexe math_graph}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 PURGE_OLD_BACKUPS="${PURGE_OLD_BACKUPS:-false}"
 
