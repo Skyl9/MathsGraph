@@ -1,26 +1,72 @@
 # CONTEXT.md — MathGraph Backend
 
-Document de référence technique sur l'état réel du backend `mathgraph_backend`.
+Document de référence technique exhaustif sur l'état réel, l'architecture cible et les contraintes d'hébergement Railway de `mathgraph_backend`.
 
-## Stack & Dépendances
-- **Runtime** : Python 3.13+, gestionnaire de paquets `uv` (`pyproject.toml`, `uv.lock`).
-- **API** : FastAPI (`redirect_slashes=False`), Uvicorn, SlowAPI (rate limiting mémoire), `asgi-correlation-id`.
-- **Base de données** : PostgreSQL 16 via SQLAlchemy 2.0 asynchrone (`AsyncSession`) + `psycopg` v3, migrations Alembic (`migrations/`).
-- **Cache optionnel** : Redis 7 (`REDIS_URL`). En absence de `REDIS_URL`, le backend fonctionne directement sur PostgreSQL.
-- **Sécurité** : JWT (`python-jose`), hashage `bcrypt`, validation stricte des secrets et de `BACKEND_CORS_ORIGINS` en `production` (`app/core/config.py`).
+---
 
-## Cartographie du Code (`app/`)
-- `app/main.py` : initialisation FastAPI, `lifespan` (nettoyage tokens/sessions expirés, fermeture pools DB/Redis), middlewares (sécurité + `api_logs`, CORS, Correlation ID), gestionnaires d'exceptions globaux, endpoints `/health` et `/db-health`.
-- `app/api/routes/` : 18 routeurs (`concept`, `auth`, `mathematicien`, `categorie`, `type`, `alias`, `relation`, `source`, `statistics`, `graph`, `user`, `tags`, `comments`, `admin`, `search`, `seo`, `notification`, `draft`).
-- `app/services/` : logique métier et orchestration (incluant `embedding_service.py` chargé paresseusement).
-- `app/repositories/` : requêtes SQLAlchemy.
-- `app/db/models.py` : modèles ORM (`Concept.embedding` est `deferred=True` pour compatibilité avec le Postgres prod sans `pgvector`).
-- `app/schemas/` : schémas Pydantic v2 et enveloppe `Response[T]` (`success`, `data`, `error`, `meta`).
+## Piliers Techniques & Hébergement
 
-## Déploiement Production (Railway)
-- **Projet Railway** : `abundant-clarity` (environnement `production`).
-- **Service** : `MathsGraph` (`https://mathsgraph-production.up.railway.app`), build via `Dockerfile`, écoute sur `--host 0.0.0.0 --port ${PORT:-8000} --workers 1`.
-- **Base de données** : service `Postgres` (`ghcr.io/railwayapp-templates/postgres-ssl:16`, sans `pgvector` ni proxy TCP public).
-- **Embeddings** : `sentence-transformers` (PyTorch) est isolé dans l'extra optionnel `ml` (`uv sync --extra ml`) et exclu du build Docker de production (`uv sync --frozen --no-dev --no-cache`). `settings.embeddings_enabled` vaut `False` par défaut en `production` (recherche textuelle active).
-- **CORS** : `BACKEND_CORS_ORIGINS` doit lister les origines exactes du frontend (ex. `["https://mathsgraphfrontend-production.up.railway.app"]`, sans `*`).
-- **Documentation complète** : voir `docs/environnement.md`.
+### 1. Moteur de Graphe, Recalcul Automatique Systématique & Double Visualisation (3D / 2D / Frise)
+- **Recalcul automatique par invariant métier (zéro action manuelle)** : le positionnement du graphe est **toujours recalculé automatiquement** en conséquence d'une mise à jour du graphe de connaissances (création, modification ou suppression d'un concept, ajout/suppression d'une relation logique, publication d'un brouillon, *rollback* d'historique ou modification des dates d'un mathématicien). L'utilisateur n'a jamais à déclencher un recalcul depuis l'interface (retrait du flux UI `recalculateGraph` ; l'endpoint `POST /admin/recalculate-graph` est cantonné à la maintenance interne).
+- **Exécution asynchrone coalescée et non bloquante** : pour respecter le timeout client (`10 s`, alerte à `3 s`) sur un worker unique Railway (`--workers 1`) et absorber les rafales d'éditions Wiki ou de lots MCP sans courses critiques (`DELETE`/`INSERT` sur `positions`), toute mutation éligible planifie une tâche d'arrière-plan unique protégée par une fenêtre de coalescence (*debounce* `500 ms – 2 s`) et un verrou `asyncio.Lock` intra-worker.
+- **Séparation mutations topologiques/temporelles vs textuelles** :
+  - *Mutations structurelles ou chronologiques* (`concepts`, `relations`, `mathematicien_id`, dates) : recalcul géométrique complet des 4 vues persistées en base (`physique`, `grille`, `arbre`, `timeline`) et invalidation du cache graphe.
+  - *Mutations purement éditoriales* (`enonce`, `demonstration`, `sources`, `aliases`, `tags`) : mise à jour immédiate des métadonnées et invalidation ciblée du cache sans altérer les coordonnées `(x, y, z)` existantes.
+- **Stabilité spatiale déterministe (*Warm-Start*)** : pour éliminer l'« effet shaker » qui détruit la mémoire spatiale d'un recalcul à l'autre, `nx.spring_layout` est initialisé avec les positions courantes en base (`pos=current_pos`, graine déterministe `seed` fixe, ~25 itérations de relaxation au lieu de 100 à froid) en plaçant tout nouveau concept au barycentre de ses prérequis/voisins (coût CPU divisé par ~4).
+- **Modélisation DAG mathématique rigoureuse & cohérence temporelle** :
+  - Passage d'un graphe non orienté (`nx.Graph`) à un graphe orienté (`nx.DiGraph`) distinguant les relations causales (`utilise`, `implication`) des relations symétriques (`equivalence`, `reciproque`). Calcul des rangs hiérarchiques de `VueLayout.arbre` sur le graphe condensé des composantes fortement connexes (`nx.condensation` de Tarjan) : **axiomes et définitions au rang 0** → **lemmes, propositions, théorèmes et corollaires aux rangs supérieurs**, sans dérive sur les cycles d'équivalence.
+  - Unification de la référence temporelle entre la coordonnée `Z` de `VueLayout.timeline` et l'année filtrée par la frise chronologique côté client (`Concept.annee` optionnelle avec repli unique sur la période d'activité du mathématicien).
+  - Allègement du payload `GET /graph` (exclusion des corps LaTeX `enonce`/`demonstration` complets, chargés à la demande via `GET /concepts/{id}`).
+- **Double visualisation complémentaire** :
+  - **Graphe 3D global & Frise chronologique** (Three.js / React Three Fiber) : exploration macroscopique des domaines, de la hiérarchie logique et de l'évolution historique.
+  - **Vue 2D locale centrée concept** : sous-graphe orienté stratifié (*prérequis entrants → concept focal → conséquences sortantes* sur 1 à 2 sauts, ~5 à 40 nœuds) calculé **à la volée côté client** en TypeScript (algorithme DAG stratifié type Sugiyama/Dagre, rendu SVG/HTML haute lisibilité avec badges LaTeX/Lean). Ne nécessite aucune entrée supplémentaire dans la table `positions` (**0 Mo de RAM backend**).
+
+### 2. Chaîne de Formalisation Lean 4 / Mathlib en Couche Progressive
+- **Divulgation progressive non bloquante** : la formalisation **Lean 4** est une couche de rigueur optionnelle qui n'entrave jamais la rédaction ni la lecture en Markdown + LaTeX. Par cohérence mathématique, le repérage des fiches à compléter (*wanted concepts*) tient compte du `Type` : seuls les énoncés déductifs (`théorème`, `lemme`, `proposition`, `corollaire`, `propriété`) requièrent une démonstration, à l'exclusion des **axiomes** et des **définitions**.
+- **Modèle de maturité formelle à 4 paliers** (champs dédiés, versionnés dans `concept_versions`, commentables par champ via `Comment.field` et découplés du booléen de relecture communautaire `Concept.verification`) :
+  1. `none` : fiche LaTeX/Markdown standard, pleinement exploitable.
+  2. `mathlib_linked` : liaison déclarative vers un théorème ou une définition existante de `Mathlib4` (identifiant qualifié ex. `Nat.prime_iff`, lien `doc-gen4`, version `lean-toolchain` / commit Mathlib).
+  3. `statement_formalized` : signature formelle Lean 4 typée fournie (démonstration admise via `sorry`), explicitant toutes les hypothèses structurelles.
+  4. `proof_pending` → `proof_verified` | `proof_failed` : preuve Lean 4 complète compilée sans `sorry` ni axiomes non standards (seuls `propext`, `Quot.sound` et `Classical.choice` sont autorisés), scellée par le hash SHA-256 du code source, la version figée `lean-toolchain` et la sortie du compilateur.
+- **Isolation physique et sécuritaire stricte (Zéro Lean dans FastAPI)** :
+  - **Contrainte mémoire & sécurité RCE** : un processus `lean` chargeant `Mathlib4` consomme **2 à 4+ Go de RAM** (provoquant un `OOMKilled` immédiat du conteneur backend ~512 Mo) et autorise l'exécution de code arbitraire lors de l'élaboration (`#eval`, métaprogrammation `IO`, FFI C pouvant exfiltrer `DATABASE_URL` ou `SECRET_KEY`). Aucun binaire `lean`/`lake` n'est installé ni invoqué dans `mathgraph_backend`.
+  - **Vérification découplée en 2 niveaux** :
+    - *Niveau 1 (0 Mo RAM, immédiat)* : validation des références `mathlib_linked` par consultation d'un index statique/importé des déclarations Mathlib4.
+    - *Niveau 2 (Compilation asynchrone déportée)* : `mathgraph_backend` agit uniquement comme orchestrateur d'états (`proof_pending` → callback/webhook signé → `proof_verified` | `proof_failed`) déléguant la compilation soit à un **runner CI externe** (ex. GitHub Actions avec cache `.olean` Mathlib préchauffé), soit à un **service Railway dédié *scale-to-zero* (`lean-verifier`)** doté de 2–4 Go RAM, image Mathlib immuable en lecture seule, **aucun secret applicatif/BDD**, réseau sortant coupé, limites `ulimit` CPU/RAM/timeout (~20 s) et revalidation du noyau par `lean4checker` (`--trust=0`).
+
+### 3. Serveur MCP pour Agents Éditeurs Délégués sous Compte Utilisateur
+- **Principe intangible : Zéro IA embarquée dans MathGraph** : l'application ne comporte aucun chatbot, aucun vulgarisateur automatique interne, aucun prompt système caché et aucune clé API vers un fournisseur de LLM. Les IA interviennent **exclusivement comme clients externes via MCP (Model Context Protocol)**, mandatés par les utilisateurs eux-mêmes et agissant toujours **sous la bannière et la responsabilité d'un compte utilisateur humain (`User`)**.
+- **Authentification dédiée (`McpAgentToken`) & Cloisonnement des privilèges** :
+  - Les sessions web (cookies `HttpOnly` / JWT de 30 min) sont réservées aux navigateurs. Les agents externes s'authentifient par jetons personnels dédiés (`mcp_agent_tokens`, préfixe `mg_mcp_...`, entropie 256 bits stockée hachée en SHA-256) rattachés à `users.id` (`ON DELETE CASCADE`), portant : `agent_name`, `scopes` granulaires (`read`, `write:concepts`, `write:relations`, `write:lean`, `write:comments`), `publication_mode`, quota horaire dédié (`rate_limit_per_hour`), `expires_at`, `revoked_at` et `last_used_at`.
+  - **Invariants de sécurité** : aucun outil MCP n'expose de fonctions d'administration, de modération globale ou de gestion de compte/jetons. Le paramètre `publication_mode` est réglable **uniquement par l'utilisateur humain authentifié dans son espace profil web** (jamais modifiable via MCP).
+- **Gouvernance au choix du compte : Validation manuelle ou Publication directe** :
+  - Toutes les écritures (Wiki web, publication de brouillon et MCP) partagent une même opération transactionnelle atomique multi-champs (`apply_concept_changeset`), garantissant un seul `COMMIT`, un seul numéro de révision cohérent et un seul déclenchement du recalcul de graphe.
+  - **Mode `manual_review`** : chaque soumission MCP enregistre un brouillon dans `concept_drafts` (enrichi de `source_agent_token_id`, `status = 'pending_review'` et note explicative de l'agent) et notifie le titulaire du compte, qui inspecte le *diff* (LaTeX, relations, Lean) dans l'interface web avant de publier, amender ou rejeter.
+  - **Mode `auto_publish`** : chaque soumission MCP valide les garde-fous métier (schémas, absence de cycle illicite, quotas) et applique directement la mise à jour en production sous l'identité du compte (`modified_by = user.id`), déclenchant l'historisation Wiki, les notifications d'abonnés et le **recalcul automatique du graphe**.
+- **Traçabilité publique & Rollback groupé** : `ConceptVersion` et `UserContribution.details` (JSONB) conservent `agent_token_id` (nullable). L'historique Wiki affiche explicitement *« Par **@utilisateur** (via agent MCP « NomAgent ») »*, offrant au propriétaire du compte comme aux modérateurs la révocation en un clic du jeton et le **rollback groupé** des modifications d'un agent.
+- **Transport stateless sobre en RAM & Surface d'outils** : serveur **MCP Streamable HTTP stateless** monté directement sur FastAPI (`/mcp`, `Authorization: Bearer mg_mcp_...`), branché sans duplication sur la couche `app/services/` (aucune session SSE persistante en mémoire).
+  - *Outils de lecture* : `search_math_graph`, `get_concept_details`, `get_concept_neighborhood`, `list_incomplete_concepts`, `check_dag_cycles`.
+  - *Outils d'écriture déléguée* : `submit_new_concept`, `submit_concept_changeset`, `submit_relations`, `submit_lean_formalization`, `post_field_comment`.
+
+### 4. Socle Technique, Contrat Front ↔ Back & Hébergement Exclusif Railway
+- **Hébergement 100 % Railway & Indépendance totale** : toute l'infrastructure vit exclusivement sur **Railway** (projet `abundant-clarity`, environnement `production`), sans aucun reliquat Scaleway et **sans aucun couplage avec `AnkiDraft`**.
+- **Topologie de production Railway (sobre sous contrainte ~512 Mo RAM)** :
+  1. **`MathsGraph` (`mathgraph_backend`)** : Docker `python:3.13-slim` + `uv sync --frozen --no-dev` (`--workers 1`), servant l'API REST et `/mcp` stateless. Empreinte mémoire maintenue entre **~180 et 300 Mo RAM** grâce à l'exclusion totale de PyTorch/`sentence-transformers`, de `pgvector` et de Lean 4 de l'image de production.
+  2. **`Postgres`** : PostgreSQL 16 managé standard Railway (`ghcr.io/railwayapp-templates/postgres-ssl:16`, sans `pgvector`), assurant la recherche plein texte française via index **GIN Full-Text Search** (`to_tsvector`) complété par `pg_trgm` (tolérance aux fautes de frappe à **0 Mo de RAM Python**).
+  3. **`MathsGraphFrontend` (`maths_graph_typescript`)** : Docker multi-stage Node 22 → `nginx:alpine` (port `8080`, ~25 Mo RAM), injection runtime de `VITE_BACKEND_LINK` via `/env-config.js` (`Cache-Control: no-store`), compression `gzip` et en-têtes de sécurité HTML/CSP servis directement par Nginx.
+  4. **`Redis`** *(optionnel)* : cache distribué (`GET /graph`, `GET /concepts/{id}`) et compteurs de *rate-limiting* REST/MCP, avec repli transparent vers PostgreSQL/mémoire (`OptionalRedis`) si `REDIS_URL` est absent ou injoignable.
+  5. **`lean-verifier`** *(optionnel, Phase Lean Niveau 2)* : runner CI externe ou worker Railway *scale-to-zero* isolé sans secrets.
+- **Contrat Front ↔ Back verrouillé** : format de réponse unifié `ApiResponse<T>` (`success`, `data`, `error`, `meta`), génération/vérification automatisée des types TypeScript depuis le schéma OpenAPI de FastAPI (`openapi-typescript` intégré aux portes `scripts/verify.py` et `npm run verify`, `/docs` et `/openapi.json` restant désactivés en production).
+
+---
+
+## Architecture Réelle, Contraintes Railway & Chantiers Techniques (`mathgraph_backend`)
+
+- **Stack & Architecture en couches** : Python 3.13+ géré par `uv` (`pyproject.toml`, `uv.lock`), FastAPI asynchrone (`redirect_slashes=False`, `lifespan`), SQLAlchemy 2.0 (`AsyncSession` + `psycopg` v3), migrations Alembic, validation Pydantic v2. Séparation stricte `app/api/routes/` (18 routeurs REST + futur `/mcp`) → `app/services/` → `app/repositories/`, exceptions métier centralisées (`app/core/exceptions.py`), authentification web JWT par cookie `access_token` (`HttpOnly`, `Secure`, `SameSite=None`) et validation stricte des secrets/CORS en production (`validate_production_security`).
+- **Sobriété mémoire (~512 Mo RAM, `--workers 1`) & Arbitrages d'assainissement** :
+  - *Alignement PostgreSQL 16 standard (retrait de `pgvector`)* : retirer la dépendance runtime `pgvector` et la colonne `Concept.embedding` (`Vector(384)`), incompatibles avec un déploiement vierge sur le Postgres 16 standard Railway (les embeddings PyTorch `sentence-transformers` étant déjà désactivés en prod et isolés dans l'extra local `ml`), au profit exclusif de PostgreSQL FTS GIN français + `pg_trgm`.
+  - *Atomicité transactionnelle (`apply_concept_changeset`)* : remplacer la boucle de commits champ par champ actuelle de `DraftService.publish_draft` par une transaction atomique unique multi-champs réutilisée par l'édition Wiki directe, la publication de brouillons et les écritures MCP.
+  - *Recalcul graphe non bloquant & DAG* : migrer `LayoutService` vers `nx.DiGraph` + condensation des équivalences + *warm-start* déterministe déclenché automatiquement en arrière-plan coalescé, et retirer les champs LaTeX lourds du cache global `GET /graph`.
+  - *Journalisation & Résilience Redis* : alléger `api_logs` (exclure `/health`, `/db-health` et `OPTIONS`, écriture groupée ou restreinte aux mutations/erreurs, purge automatique > 30 jours dans la tâche de maintenance `lifespan` pour préserver le pool SQLAlchemy `5+10` et le disque Railway) et uniformiser la capture de toutes les erreurs `RedisError`/`TimeoutError` dans `OptionalRedis`.
+- **Porte de qualité canonique** : `uv run python scripts/verify.py` (dérive des instructions `.agents/instructions/`, `ruff`, `mypy`, `pytest` avec isolation transactionnelle `ROLLBACK`).
+- **Guide d'environnement détaillé** : voir `docs/environnement.md`.
