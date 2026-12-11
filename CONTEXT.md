@@ -21,6 +21,6 @@ Document de référence technique sur l'état réel du backend `mathgraph_backen
 - **Projet Railway** : `abundant-clarity` (environnement `production`).
 - **Service** : `MathsGraph` (`https://mathsgraph-production.up.railway.app`), build via `Dockerfile`, écoute sur `--host 0.0.0.0 --port ${PORT:-8000} --workers 1`.
 - **Base de données** : service `Postgres` (`ghcr.io/railwayapp-templates/postgres-ssl:16`, sans `pgvector` ni proxy TCP public).
-- **Embeddings** : `settings.embeddings_enabled` vaut `False` par défaut en `production` pour respecter la limite mémoire Railway (recherche textuelle active).
+- **Embeddings** : `sentence-transformers` (PyTorch) est isolé dans l'extra optionnel `ml` (`uv sync --extra ml`) et exclu du build Docker de production (`uv sync --frozen --no-dev --no-cache`). `settings.embeddings_enabled` vaut `False` par défaut en `production` (recherche textuelle active).
 - **CORS** : `BACKEND_CORS_ORIGINS` doit lister les origines exactes du frontend (ex. `["https://mathsgraphfrontend-production.up.railway.app"]`, sans `*`).
 - **Documentation complète** : voir `docs/environnement.md`.

@@ -20,7 +20,13 @@ class EmbeddingService:
             logger.info("Chargement du modèle NLP pour les embeddings...")
             # Charger PyTorch seulement quand une recherche sémantique ou un nouvel
             # embedding est demandé; son import consomme presque toute la RAM Railway.
-            from sentence_transformers import SentenceTransformer
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise RuntimeError(
+                    "sentence-transformers n'est pas installé dans cet environnement "
+                    "(installer avec `uv sync --extra ml`)."
+                ) from exc
 
             # Modèle léger, rapide et multilingue (all-MiniLM-L6-v2) très performant
             self._model = SentenceTransformer("all-MiniLM-L6-v2")

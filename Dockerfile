@@ -9,9 +9,9 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 # Copy the application into the container.
 COPY . /app
 
-# Install the application dependencies.
+# Install production dependencies only (excludes dev and optional ml/PyTorch extras)
 WORKDIR /app
-RUN uv sync --frozen --no-cache
+RUN uv sync --frozen --no-dev --no-cache
 
 # Expose the port so Railway's proxy knows where to route traffic
 EXPOSE 8000
