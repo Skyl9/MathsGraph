@@ -1,6 +1,7 @@
+from __future__ import annotations
+
 import logging
 import typing
-from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,10 @@ class EmbeddingService:
     def _load_model(self):
         if self._model is None:
             logger.info("Chargement du modèle NLP pour les embeddings...")
+            # Charger PyTorch seulement quand une recherche sémantique ou un nouvel
+            # embedding est demandé; son import consomme presque toute la RAM Railway.
+            from sentence_transformers import SentenceTransformer
+
             # Modèle léger, rapide et multilingue (all-MiniLM-L6-v2) très performant
             self._model = SentenceTransformer("all-MiniLM-L6-v2")
             logger.info("Modèle NLP chargé.")
