@@ -1,4 +1,4 @@
-# Product — MathGraph *(nom temporaire — renommage prévu)*
+# Product — ModusGraph *(anciennement MathGraph)*
 
 ## Promesse Cœur
 Une cartographie interactive et collaborative des mathématiques qui permet de voir visuellement d'où provient chaque notion — des axiomes et définitions fondateurs jusqu'aux lemmes et théorèmes démontrés — tout en inscrivant ces idées dans l'histoire des mathématiques et les parcours des mathématiciens qui les ont bâties. Chaque concept réunit énoncé rigoureux, démonstration lorsqu'elle existe, filiation historique, biographies associées et sources, avec une ouverture progressive vers la vérification formelle. La base est enrichie collaborativement par des auteurs humains, qui peuvent aussi déléguer l'édition à des agents externes sous leur responsabilité.
