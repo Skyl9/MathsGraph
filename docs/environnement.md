@@ -18,8 +18,6 @@ Il n'y a pas de service Redis dédié dans ce projet Railway. Redis sert uniquem
 
 Le modèle d'embeddings PyTorch ne se charge qu'à la demande. Les embeddings sont désactivés par défaut en production car son chargement approche la limite mémoire Railway actuelle; la recherche reste textuelle. En développement et en test, ils restent activés. Ne définir `ENABLE_EMBEDDINGS=true` en production qu'après avoir confirmé une marge mémoire suffisante.
 
-Les anciens fichiers de déploiement Scaleway sont conservés dans [`archive/scaleway`](archive/scaleway/). Ils ne pilotent pas les déploiements Railway observés.
-
 ## Développement local
 
 Les deux clones restent voisins sous `Projets/MathGraph/` : `mathgraph_backend/` et `maths_graph_typescript/`.

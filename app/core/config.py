@@ -43,9 +43,9 @@ class Settings(BaseSettings):
     # CORS
     BACKEND_CORS_ORIGINS: list[str] = ["*"]
 
-    # Frontend URL (utilisé pour les liens dans les emails)
+    # Frontend URL (utilisé pour les liens dans les emails et le sitemap SEO)
     FRONTEND_URL: str = "http://localhost:3000"
-    NEW_FRONTEND_URL: str = "https://mathsgraph.com"
+    NEW_FRONTEND_URL: str = "https://mathsgraphfrontend-production.up.railway.app"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 
