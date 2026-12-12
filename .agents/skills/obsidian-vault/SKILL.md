@@ -23,3 +23,4 @@ Ce skill maintient le sous-vault autonome `../mathgraph_obsidian/` (Kanban `Avan
 2. Ne placer un ticket dans `🚀 Prêts pour agent (ready-for-agent)` que si son objectif, ses fichiers cibles et ses critères de sortie sont vérifiables.
 3. Lors de la modification du Kanban, préserver intact le bloc `%% kanban:settings ... %%` et l'ordre des autres cartes.
 4. Lors de la clôture d'un ticket, déplacer sa fiche vers `Tickets/Archives/`, mettre à jour le wikilink dans `Avancement du projet.md`, cocher `- [x]` et ajouter la date `✅ YYYY-MM-DD`.
+5. Rechercher ensuite les tickets `blocked` dans `Tickets/ticket-actif/` qui référençaient ce ticket en prérequis : mettre à jour leurs wikilinks vers `Tickets/Archives/` et débloquer ceux dont tous les prérequis sont désormais livrés (statut et colonne Kanban adaptés).
