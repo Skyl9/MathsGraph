@@ -11,8 +11,7 @@ Toutes les opérations d'ingénierie backend s'exécutent via l'environnement vi
 
 ### Installation & Base de Données Locale
 ```bash
-uv sync                                         # installer dépendances runtime + dev (sans PyTorch/ML)
-uv sync --extra ml                              # optionnel : inclure sentence-transformers / PyTorch en local
+uv sync                                         # installer dépendances runtime + dev
 cp -n .env.example .env                         # initialiser le .env local
 docker compose -f docker-compose.dev.yml up -d postgres
 ```
@@ -90,7 +89,7 @@ L'agent ne doit **JAMAIS** exécuter `git commit` ou `git push` sans accord expl
 ### 6. Parcimonie & Doute Pré-Implémentation
 - Lire directement les fichiers sources concernés avant toute hypothèse (schémas SQLAlchemy, routes, `api.ts` frontend).
 - En itération, lancer d'abord le test ou contrôle ciblé ; exécuter `scripts/verify.py` avant de proposer le commit final.
-- Si `>= 2` inconnus techniques subsistent (schéma BDD, migration `pgvector`, contrat API Front/Back, auth cross-origin), lever les doutes avant d'écrire du code.
+- Si `>= 2` inconnus techniques subsistent (schéma BDD, migration Alembic, contrat API Front/Back, auth cross-origin), lever les doutes avant d'écrire du code.
 
 ### 7. Isolation `Portfolio_Obsidian`
 Ne jamais écrire dans `Portfolio_Obsidian/`. Le suivi des tickets MathGraph se fait exclusivement dans `../mathgraph_obsidian/` via le skill `obsidian-vault`.
@@ -104,9 +103,8 @@ Ne jamais écrire dans `Portfolio_Obsidian/`. Le suivi des tickets MathGraph se 
 - **API FastAPI Async** : `app/main.py` configure `FastAPI(redirect_slashes=False, lifespan=lifespan)`, le rate limiting `SlowAPI`, `CorrelationIdMiddleware`, `CORSMiddleware` et un middleware de sécurité/logging (`api_logs` en `BackgroundTask`).
 - **Format de Réponse Unifié** : la quasi-totalité des routes retourne `{"success": bool, "data": T, "error": str | None, "meta": str | None}` (sauf `/token` qui suit le format OAuth2 `Token` et les endpoints de diagnostic `/health`, `/db-health`).
 - **Base de Données PostgreSQL 16 (`psycopg` v3)** :
-  - En production Railway, le service `Postgres` utilise l'image `ghcr.io/railwayapp-templates/postgres-ssl:16` (sans l'extension `pgvector`).
-  - La colonne `Concept.embedding` dans `app/db/models.py` est déclarée avec `deferred=True` afin de ne pas être incluse dans les requêtes `SELECT` tant que `pgvector` n'est pas déployé en prod.
-- **Embeddings & Mémoire Railway** : le modèle PyTorch (`sentence-transformers`) est chargé paresseusement et `settings.embeddings_enabled` vaut `False` par défaut en `production` (surchargé uniquement via `ENABLE_EMBEDDINGS=true`). `Dockerfile` lance 1 seul worker uvicorn (`--workers 1`) sur `--host 0.0.0.0 --port ${PORT:-8000}`.
+  - En production Railway, le service `Postgres` utilise l'image `ghcr.io/railwayapp-templates/postgres-ssl:16` (PostgreSQL 16 standard, sans `pgvector` ni embeddings vectoriels).
+- **Sobriété Mémoire Railway** : aucun modèle ML/PyTorch n'est embarqué (recherche plein texte SQL / FTS PostgreSQL). `Dockerfile` lance 1 seul worker uvicorn (`--workers 1`) sur `--host 0.0.0.0 --port ${PORT:-8000}`.
 - **Authentification JWT par Cookie** : `/token` place le JWT dans un cookie (`access_token`, `secure=True`, `samesite="none"`), consommé par `/me` et les routes protégées ; le frontend envoie `credentials: "include"`.
 - **Versioning & Rollback** : toute modification d'un champ sensible d'un concept enregistre une révision dans `concept_versions` via `add_concept_version`.
 - **Adaptateurs d'Instructions Unifiés** : `.agents/instructions/*.md` est la source unique projetée dans `AGENTS.md`, `CLAUDE.md` et `GEMINI.md` par `scripts/sync_agent_instructions.py`.

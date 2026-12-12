@@ -122,7 +122,6 @@ Les scripts qui écrivent dans la base sont limités à `ENVIRONMENT=development
 
 ```bash
 uv run python scripts/populate_dev_db.py --confirm-write
-uv run python scripts/index_concepts.py --confirm-write
 ```
 
 La sauvegarde PostgreSQL utilise `DB_NAME` et `DB_USER` s'ils sont définis. Par défaut, elle écrit dans `../_archive/database-snapshots/Annexe math_graph`; `BACKUP_DIR` permet de choisir une autre destination. La purge des anciennes sauvegardes est désactivée par défaut ; l'activer seulement après vérification avec `PURGE_OLD_BACKUPS=true` et `RETENTION_DAYS`.

@@ -1,6 +1,6 @@
 ---
 name: contrat-api-railway
-description: Vérifie la synchronisation du contrat d'interface Front ↔ Back (routes, schémas Pydantic, ApiResponse, auth cookies) et la checklist de déploiement Railway (CORS, ports, healthchecks, Postgres/pgvector). Use when modifying API routes, schemas, env vars, CORS, Dockerfiles, or troubleshooting production on Railway.
+description: Vérifie la synchronisation du contrat d'interface Front ↔ Back (routes, schémas Pydantic, ApiResponse, auth cookies) et la checklist de déploiement Railway (CORS, ports, healthchecks, Postgres 16). Use when modifying API routes, schemas, env vars, CORS, Dockerfiles, or troubleshooting production on Railway.
 ---
 
 # Contrat d'Interface Front ↔ Back & Checklist Railway
@@ -18,8 +18,7 @@ Pour toute route ajoutée, modifiée ou supprimée dans `mathgraph_backend/app/a
 - **Backend (`MathsGraph`)** :
   - `Dockerfile` doit écouter sur `--host 0.0.0.0 --port ${PORT:-8000} --workers 1` (jamais `--host ::` qui provoque un `502 Application failed to respond` avec le proxy Railway).
   - `BACKEND_CORS_ORIGINS` (JSON valide, sans `*`) doit inclure l'origine exacte du frontend (`https://mathsgraphfrontend-production.up.railway.app` et tout domaine custom actif).
-  - `settings.embeddings_enabled` reste `False` par défaut en prod (limite mémoire Railway).
-  - La base `Postgres` Railway (`postgres-ssl:16`) n'inclut pas `pgvector` : toute colonne `Vector` sur les modèles SQLAlchemy doit rester `deferred=True` tant que l'image Postgres n'est pas migrée vers `pgvector`.
+  - La base `Postgres` Railway (`postgres-ssl:16`) est un PostgreSQL 16 standard sans `pgvector` (aucune colonne `Vector` ni dépendance ML).
 - **Frontend (`MathsGraphFrontend`)** :
   - Construit via `Dockerfile` (Nginx port `8080`) ; `env.sh` génère `/env-config.js` au démarrage avec `VITE_BACKEND_LINK` (sans slash final).
 - **Vérification post-déploiement** :

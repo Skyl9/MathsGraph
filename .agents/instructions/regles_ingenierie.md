@@ -25,7 +25,7 @@ L'agent ne doit **JAMAIS** exécuter `git commit` ou `git push` sans accord expl
 ### 6. Parcimonie & Doute Pré-Implémentation
 - Lire directement les fichiers sources concernés avant toute hypothèse (schémas SQLAlchemy, routes, `api.ts` frontend).
 - En itération, lancer d'abord le test ou contrôle ciblé ; exécuter `scripts/verify.py` avant de proposer le commit final.
-- Si `>= 2` inconnus techniques subsistent (schéma BDD, migration `pgvector`, contrat API Front/Back, auth cross-origin), lever les doutes avant d'écrire du code.
+- Si `>= 2` inconnus techniques subsistent (schéma BDD, migration Alembic, contrat API Front/Back, auth cross-origin), lever les doutes avant d'écrire du code.
 
 ### 7. Isolation `Portfolio_Obsidian`
 Ne jamais écrire dans `Portfolio_Obsidian/`. Le suivi des tickets MathGraph se fait exclusivement dans `../mathgraph_obsidian/` via le skill `obsidian-vault`.

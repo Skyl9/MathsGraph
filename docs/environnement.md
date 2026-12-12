@@ -16,8 +16,6 @@ Railway construit chacun des dépôts directement depuis sa branche `master` ave
 
 Il n'y a pas de service Redis dédié dans ce projet Railway. Redis sert uniquement de cache facultatif; sans `REDIS_URL`, le cache est désactivé et les requêtes utilisent PostgreSQL. Un Redis externe pourra être ajouté plus tard en configurant `REDIS_URL`.
 
-Le modèle d'embeddings PyTorch ne se charge qu'à la demande. Les embeddings sont désactivés par défaut en production car son chargement approche la limite mémoire Railway actuelle; la recherche reste textuelle. En développement et en test, ils restent activés. Ne définir `ENABLE_EMBEDDINGS=true` en production qu'après avoir confirmé une marge mémoire suffisante.
-
 ## Développement local
 
 Les deux clones restent voisins sous `Projets/MathGraph/` : `mathgraph_backend/` et `maths_graph_typescript/`.

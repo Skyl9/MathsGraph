@@ -4,8 +4,7 @@ Toutes les opérations d'ingénierie backend s'exécutent via l'environnement vi
 
 ### Installation & Base de Données Locale
 ```bash
-uv sync                                         # installer dépendances runtime + dev (sans PyTorch/ML)
-uv sync --extra ml                              # optionnel : inclure sentence-transformers / PyTorch en local
+uv sync                                         # installer dépendances runtime + dev
 cp -n .env.example .env                         # initialiser le .env local
 docker compose -f docker-compose.dev.yml up -d postgres
 ```
