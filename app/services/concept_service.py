@@ -1,5 +1,4 @@
 from app.core.redis_client import invalidate_graph_cache
-from app.core.config import settings
 import asyncio
 import copy
 import json
@@ -411,16 +410,6 @@ class ConceptService:
             setattr(concept, field_name, new_value_raw)
             new_value = new_value_raw
 
-            # Mettre à jour l'embedding si nom ou enonce change
-            if field_name in ["nom", "enonce"]:
-                if settings.embeddings_enabled:
-                    from app.services.embedding_service import embedding_service
-
-                    text_to_embed = f"{concept.nom}. {concept.enonce}"
-                    concept.embedding = embedding_service.get_embedding(text_to_embed)
-                else:
-                    concept.embedding = None
-
         elif field_name == "type":
             old_value, new_value = await self._update_type(concept, new_value_raw)
         elif field_name == "categorie":
@@ -628,15 +617,6 @@ class ConceptService:
         if not type_id:
             type_id = await self.repo.get_type_id_by_name("théorème")
 
-        # Générer l'embedding seulement si activé (production Railway limitée en RAM).
-        if settings.embeddings_enabled:
-            from app.services.embedding_service import embedding_service
-
-            text_to_embed = f"{data_dict['nom']}. {data_dict['enonce']}"
-            initial_embedding = embedding_service.get_embedding(text_to_embed)
-        else:
-            initial_embedding = None
-
         new_concept = Concept(
             nom=data_dict["nom"],
             enonce=data_dict["enonce"],
@@ -645,7 +625,6 @@ class ConceptService:
             categorie_id=data_dict.get("categorie_id"),
             mathematicien_id=data_dict.get("mathematicien_id"),
             verification=False,
-            embedding=initial_embedding,
         )
 
         await self.repo.add(new_concept)

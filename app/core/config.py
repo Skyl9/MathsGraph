@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     DB_URL_ENV: str | None = Field(default=None, validation_alias="DATABASE_URL")
     DBTESTLINK: str | None = None
     REDIS_URL: str | None = None
-    ENABLE_EMBEDDINGS: bool | None = None
 
     # E-mail
     SMTP_HOST: str = "smtp.gmail.com"
@@ -63,12 +62,6 @@ class Settings(BaseSettings):
             return self.DB_URL_ENV
 
         return f"postgresql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
-
-    @property
-    def embeddings_enabled(self) -> bool:
-        if self.ENABLE_EMBEDDINGS is not None:
-            return self.ENABLE_EMBEDDINGS
-        return self.ENVIRONMENT != "production"
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
