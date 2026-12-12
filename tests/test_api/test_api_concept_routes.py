@@ -1,6 +1,11 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Concept, ConceptView, ForeignName, Relation, Tag, UserContribution, UserFavorite, concept_tags
+from app.services.relation_service import RelationService
 from tests.utils import create_headers_token
 
 
@@ -325,3 +330,74 @@ async def test_get_recent_history_success(async_client: AsyncClient, setup_full_
     assert data["success"] is True
     assert "data" in data
     assert isinstance(data["data"], list)
+
+
+@pytest.mark.asyncio
+async def test_delete_concept_cascades_and_set_null(db_session: AsyncSession, setup_full_test_concept, setup_test_user):
+    """Vérifie qu'un concept référencé (favoris, vues, tags, traductions, contributions) peut être supprimé sans IntegrityError."""
+    concept_id = setup_full_test_concept["concept"]["id"]
+    user_id = setup_test_user["id"]
+
+    # Lier un favori, une vue, un tag et une contribution au concept (ForeignName est déjà créé par setup_full_test_concept)
+    tag = Tag(name="tag_cascade_test")
+    db_session.add(tag)
+    await db_session.flush()
+    await db_session.execute(concept_tags.insert().values(concept_id=concept_id, tag_id=tag.id))
+
+    fav = UserFavorite(user_id=user_id, concept_id=concept_id)
+    view = ConceptView(concept_id=concept_id, user_id=user_id)
+    contrib = UserContribution(user_id=user_id, concept_id=concept_id, action_type="edit")
+    db_session.add_all([fav, view, contrib])
+    await db_session.flush()
+    contrib_id = contrib.id
+
+    # Supprimer le concept en SQL (comme en cascade BDD)
+    await db_session.execute(delete(Concept).where(Concept.id == concept_id))
+    await db_session.flush()
+    db_session.expire_all()
+
+    assert await db_session.scalar(select(UserFavorite).where(UserFavorite.concept_id == concept_id)) is None
+    assert await db_session.scalar(select(ConceptView).where(ConceptView.concept_id == concept_id)) is None
+    assert await db_session.scalar(select(ForeignName).where(ForeignName.concept_id == concept_id)) is None
+    kept_contrib = await db_session.scalar(select(UserContribution).where(UserContribution.id == contrib_id))
+    assert kept_contrib is not None
+    assert kept_contrib.concept_id is None
+
+
+@pytest.mark.asyncio
+async def test_relations_and_favorites_constraints(
+    db_session: AsyncSession, setup_test_concept, setup_full_test_concept, setup_test_user
+):
+    """Vérifie les contraintes anti-boucle/doublon sur relations, l'unicité sur user_favorites et RelationService."""
+    c1_id = setup_test_concept["id"]
+    c2_id = setup_full_test_concept["concept"]["id"]
+    c1_name = setup_test_concept["nom"]
+    c2_name = setup_full_test_concept["concept"]["nom"]
+    user_id = setup_test_user["id"]
+
+    # 1. Auto-boucle interdite sur relations
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            db_session.add(Relation(concept_source=c1_id, concept_cible=c1_id, type_relation="utilise"))
+            await db_session.flush()
+
+    # 2. Deux types différents sur le même couple (source, cible) autorisés via RelationService
+    rel_service = RelationService(db_session)
+    await rel_service.add_relation({"value": {"théo1": c1_name, "théo2": c2_name, "relation": "utilise", "desc": "d1"}})
+    await rel_service.add_relation(
+        {"value": {"théo1": c1_name, "théo2": c2_name, "relation": "implication", "desc": "d2"}}
+    )
+
+    # 3. Doublon exact (source, cible, type_relation) interdit en BDD
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            db_session.add(Relation(concept_source=c1_id, concept_cible=c2_id, type_relation="utilise"))
+            await db_session.flush()
+
+    # 4. Doublon sur user_favorites interdit
+    db_session.add(UserFavorite(user_id=user_id, concept_id=c1_id))
+    await db_session.flush()
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            db_session.add(UserFavorite(user_id=user_id, concept_id=c1_id))
+            await db_session.flush()

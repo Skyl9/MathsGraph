@@ -65,18 +65,73 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                 unexpected_diffs = [diff for diff in diffs if not _is_documented_drift(diff)]
                 assert unexpected_diffs == [], f"Drift ORM ↔ SQL inattendu : {unexpected_diffs}"
 
-                # Vérifier la réversibilité de la migration BDD-1 (downgrade -> upgrade head)
-                command.downgrade(alembic_cfg, "836ca5b34b89")
+                # Vérifier la réversibilité de la migration BDD-2 (downgrade -> upgrade head)
+                command.downgrade(alembic_cfg, "d5cde05e4476")
                 command.upgrade(alembic_cfg, "head")
 
-                has_embedding_after_roundtrip = conn.execute(
-                    text(
-                        "SELECT 1 FROM information_schema.columns "
-                        "WHERE table_schema = :schema AND table_name = 'concepts' AND column_name = 'embedding'"
-                    ),
-                    {"schema": ALEMBIC_TEST_SCHEMA},
-                ).scalar()
-                assert has_embedding_after_roundtrip is None
+                # Vérifier qu'une seule FK existe sur aliases(concept_id)
+                alias_fks = (
+                    conn.execute(
+                        text(
+                            "SELECT c.conname FROM pg_constraint c "
+                            "JOIN pg_class t ON c.conrelid = t.oid "
+                            "JOIN pg_namespace n ON t.relnamespace = n.oid "
+                            "WHERE n.nspname = :schema AND t.relname = 'aliases' AND c.contype = 'f'"
+                        ),
+                        {"schema": ALEMBIC_TEST_SCHEMA},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert alias_fks == ["aliases_concept_id_fkey"]
+
+                # Vérifier qu'il y a au plus 1 trigger non-interne sur concepts et comments
+                for tbl, expected_tg in (
+                    ("concepts", "trg_update_concepts_timestamp"),
+                    ("comments", "trg_update_comments_timestamp"),
+                ):
+                    triggers = (
+                        conn.execute(
+                            text(
+                                "SELECT tgname FROM pg_trigger t "
+                                "JOIN pg_class c ON t.tgrelid = c.oid "
+                                "JOIN pg_namespace n ON c.relnamespace = n.oid "
+                                "WHERE n.nspname = :schema AND c.relname = :tbl AND NOT t.tgisinternal"
+                            ),
+                            {"schema": ALEMBIC_TEST_SCHEMA, "tbl": tbl},
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    assert triggers == [expected_tg]
+
+                # Vérifier la présence des 13 index FK et la suppression des 2 index inutiles
+                expected_indexes = {
+                    "idx_aliases_concept_id",
+                    "idx_foreign_name_concept_langue",
+                    "idx_concept_drafts_user_id",
+                    "idx_concept_drafts_concept_id",
+                    "idx_concept_tags_tag_id",
+                    "idx_concepts_sources_source_id",
+                    "idx_notifications_concept_id",
+                    "idx_categories_parent_id",
+                    "idx_user_contributions_concept_id",
+                    "idx_user_favorites_concept_id",
+                    "idx_user_favorites_category_id",
+                    "idx_user_favorites_mathematicien_id",
+                    "idx_user_favorites_type_id",
+                }
+                existing_indexes = set(
+                    conn.execute(
+                        text("SELECT indexname FROM pg_indexes WHERE schemaname = :schema"),
+                        {"schema": ALEMBIC_TEST_SCHEMA},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert expected_indexes.issubset(existing_indexes)
+                assert "idx_concepts_nom" not in existing_indexes
+                assert "idx_concepts_verification" not in existing_indexes
             finally:
                 conn.rollback()
                 conn.execute(text("SET search_path TO public"))

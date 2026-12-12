@@ -29,7 +29,7 @@ class RelationService:
             raise ConflictException(detail="Concept cannot be related to itself")
 
         # Vérifier si la relation existe déjà
-        rel_id = await self.repo.get_relation_id(theo1, theo2)
+        rel_id = await self.repo.get_relation_id(theo1, theo2, val["relation"])
         if rel_id is not None:
             raise ConflictException(detail="Relation already exists")
 

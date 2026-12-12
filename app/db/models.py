@@ -37,8 +37,9 @@ concept_tags = Table(
     "concept_tags",
     Base.metadata,
     Column("concept_id", Integer, ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True),
-    Column("tag_id", Integer, ForeignKey("tags.id"), primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
     Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Index("idx_concept_tags_tag_id", "tag_id"),
 )
 
 concepts_sources = Table(
@@ -46,6 +47,7 @@ concepts_sources = Table(
     Base.metadata,
     Column("concept_id", Integer, ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True),
     Column("source_id", Integer, ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True),
+    Index("idx_concepts_sources_source_id", "source_id"),
 )
 
 
@@ -65,6 +67,8 @@ class Category(Base):
     children: Mapped[List["Category"]] = relationship("Category", back_populates="parent")
     concepts: Mapped[List["Concept"]] = relationship("Concept", back_populates="category")
     user_favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="category")
+
+    __table_args__ = (Index("idx_categories_parent_id", "parent_id"),)
 
 
 class Mathematicien(Base):
@@ -144,9 +148,9 @@ class Concept(Base):
     date_modification: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
-    mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id"))
-    categorie_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id"))
-    type_id: Mapped[int] = mapped_column(ForeignKey("type.id"), server_default="1")
+    mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id", ondelete="SET NULL"))
+    categorie_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    type_id: Mapped[int] = mapped_column(ForeignKey("type.id", ondelete="RESTRICT"), server_default="1")
 
     # Relations
     mathematicien: Mapped[Optional["Mathematicien"]] = relationship("Mathematicien", back_populates="concepts")
@@ -155,17 +159,25 @@ class Concept(Base):
     aliases: Mapped[List["Alias"]] = relationship("Alias", back_populates="concept", cascade="all, delete-orphan")
     tags: Mapped[List["Tag"]] = relationship("Tag", secondary=concept_tags, back_populates="concepts")
     sources: Mapped[List["Source"]] = relationship("Source", secondary=concepts_sources, back_populates="concepts")
-    foreign_names: Mapped[List["ForeignName"]] = relationship("ForeignName", back_populates="concept")
+    foreign_names: Mapped[List["ForeignName"]] = relationship(
+        "ForeignName", back_populates="concept", cascade="all, delete-orphan"
+    )
     positions: Mapped[List["Position"]] = relationship(
         "Position", back_populates="concept", cascade="all, delete-orphan"
     )
     comments: Mapped[List["Comment"]] = relationship("Comment", back_populates="concept", cascade="all, delete-orphan")
-    views: Mapped[List["ConceptView"]] = relationship("ConceptView", back_populates="concept")
+    views: Mapped[List["ConceptView"]] = relationship(
+        "ConceptView", back_populates="concept", cascade="all, delete-orphan"
+    )
     versions: Mapped[List["ConceptVersion"]] = relationship(
         "ConceptVersion", back_populates="concept", cascade="all, delete-orphan"
     )
-    contributions: Mapped[List["UserContribution"]] = relationship("UserContribution", back_populates="concept")
-    user_favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="concept")
+    contributions: Mapped[List["UserContribution"]] = relationship(
+        "UserContribution", back_populates="concept", passive_deletes=True
+    )
+    user_favorites: Mapped[List["UserFavorite"]] = relationship(
+        "UserFavorite", back_populates="concept", cascade="all, delete-orphan"
+    )
     notifications: Mapped[List["Notification"]] = relationship(
         "Notification", back_populates="concept", cascade="all, delete-orphan"
     )
@@ -183,8 +195,6 @@ class Concept(Base):
 
     __table_args__ = (
         Index("idx_concepts_date_modification", "date_modification"),
-        Index("idx_concepts_nom", "nom"),
-        Index("idx_concepts_verification", "verification"),
         Index("idx_concepts_mathematicien_id", "mathematicien_id"),
         Index("idx_concepts_categorie_id", "categorie_id"),
         Index("idx_concepts_type_id", "type_id"),
@@ -206,6 +216,8 @@ class Alias(Base):
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="aliases")
 
+    __table_args__ = (Index("idx_aliases_concept_id", "concept_id"),)
+
 
 class ForeignName(Base):
     __tablename__ = "foreign_name"
@@ -213,12 +225,15 @@ class ForeignName(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     nom_etranger: Mapped[str] = mapped_column("Nom_étranger", Text, nullable=False)
     langue: Mapped[str] = mapped_column(Text, nullable=False)
-    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id"), nullable=False)
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
 
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="foreign_names")
 
-    __table_args__ = (Index("idx_foreign_name_langue", "langue"),)
+    __table_args__ = (
+        Index("idx_foreign_name_langue", "langue"),
+        Index("idx_foreign_name_concept_langue", "concept_id", "langue"),
+    )
 
 
 class Position(Base):
@@ -234,24 +249,30 @@ class Position(Base):
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="positions")
 
-    __table_args__ = (UniqueConstraint("concept_id", "vue"),)
+    __table_args__ = (
+        UniqueConstraint("concept_id", "vue"),
+        CheckConstraint(
+            "vue IN ('physique', 'grille', 'arbre', 'timeline', 'domaines')",
+            name="chk_positions_vue",
+        ),
+    )
 
 
 class Relation(Base):
     __tablename__ = "relations"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    concept_source: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
-    concept_cible: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
+    concept_source: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
+    concept_cible: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
     type_relation: Mapped[str] = mapped_column(Text, nullable=False)
     date_relation: Mapped[Optional[datetime]] = mapped_column(DateTime)
     description: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relations
-    source_concept: Mapped[Optional["Concept"]] = relationship(
+    source_concept: Mapped["Concept"] = relationship(
         "Concept", foreign_keys=[concept_source], back_populates="outgoing_relations"
     )
-    target_concept: Mapped[Optional["Concept"]] = relationship(
+    target_concept: Mapped["Concept"] = relationship(
         "Concept", foreign_keys=[concept_cible], back_populates="incoming_relations"
     )
 
@@ -260,6 +281,8 @@ class Relation(Base):
             "type_relation = ANY (ARRAY['utilise', 'implication', 'equivalence', 'reciproque'])",
             name="relations_type_relation_check",
         ),
+        CheckConstraint("concept_source <> concept_cible", name="chk_relations_no_self_loop"),
+        UniqueConstraint("concept_source", "concept_cible", "type_relation", name="uq_relations_source_cible_type"),
         Index("idx_relations_cible", "concept_cible"),
         Index("idx_relations_source", "concept_source"),
     )
@@ -302,7 +325,9 @@ class Comment(Base):
     __tablename__ = "comments"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", onupdate="CASCADE", ondelete="CASCADE"))
+    concept_id: Mapped[int] = mapped_column(
+        ForeignKey("concepts.id", onupdate="CASCADE", ondelete="CASCADE"), nullable=False
+    )
     user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -314,7 +339,7 @@ class Comment(Base):
     field: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Relations
-    concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="comments")
+    concept: Mapped["Concept"] = relationship("Concept", back_populates="comments")
     user: Mapped["User"] = relationship("User", back_populates="comments")
     parent: Mapped[Optional["Comment"]] = relationship("Comment", remote_side=[id], back_populates="children")
     children: Mapped[List["Comment"]] = relationship("Comment", back_populates="parent")
@@ -332,13 +357,13 @@ class ConceptView(Base):
     __tablename__ = "concept_views"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id"))
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     viewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ip_address: Mapped[Optional[str]] = mapped_column(INET)
 
     # Relations
-    concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="views")
+    concept: Mapped["Concept"] = relationship("Concept", back_populates="views")
     user: Mapped[Optional["User"]] = relationship("User", back_populates="views")
 
     __table_args__ = (
@@ -368,7 +393,7 @@ class UserContribution(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id"))
+    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="SET NULL"))
     action_type: Mapped[Optional[str]] = mapped_column(String(50))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     details: Mapped[Optional[dict]] = mapped_column(JSONB)
@@ -380,6 +405,7 @@ class UserContribution(Base):
     __table_args__ = (
         Index("idx_user_contributions_created_at", "created_at"),
         Index("idx_user_contributions_user_id", "user_id"),
+        Index("idx_user_contributions_concept_id", "concept_id"),
     )
 
 
@@ -388,10 +414,10 @@ class UserFavorite(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[PyUUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id"))
-    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id"))
-    mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id"))
-    type_id: Mapped[Optional[int]] = mapped_column(ForeignKey("type.id"))
+    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id", ondelete="CASCADE"))
+    type_id: Mapped[Optional[int]] = mapped_column(ForeignKey("type.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     notify_on_change: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
@@ -411,6 +437,38 @@ class UserFavorite(Base):
             name="chk_single_favorite_target",
         ),
         Index("idx_user_favorites_user_id", "user_id"),
+        Index("idx_user_favorites_concept_id", "concept_id"),
+        Index("idx_user_favorites_category_id", "category_id"),
+        Index("idx_user_favorites_mathematicien_id", "mathematicien_id"),
+        Index("idx_user_favorites_type_id", "type_id"),
+        Index(
+            "uq_user_favorites_concept",
+            "user_id",
+            "concept_id",
+            unique=True,
+            postgresql_where=text("concept_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_user_favorites_category",
+            "user_id",
+            "category_id",
+            unique=True,
+            postgresql_where=text("category_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_user_favorites_mathematicien",
+            "user_id",
+            "mathematicien_id",
+            unique=True,
+            postgresql_where=text("mathematicien_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_user_favorites_type",
+            "user_id",
+            "type_id",
+            unique=True,
+            postgresql_where=text("type_id IS NOT NULL"),
+        ),
     )
 
 
@@ -485,7 +543,10 @@ class Notification(Base):
     user: Mapped["User"] = relationship("User", back_populates="notifications")
     concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="notifications")
 
-    __table_args__ = (Index("idx_notifications_user_id_is_read", "user_id", "is_read"),)
+    __table_args__ = (
+        Index("idx_notifications_user_id_is_read", "user_id", "is_read"),
+        Index("idx_notifications_concept_id", "concept_id"),
+    )
 
 
 class ConceptDraft(Base):
@@ -503,3 +564,8 @@ class ConceptDraft(Base):
     # Relations
     user: Mapped["User"] = relationship("User", back_populates="drafts")
     concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="drafts")
+
+    __table_args__ = (
+        Index("idx_concept_drafts_user_id", "user_id"),
+        Index("idx_concept_drafts_concept_id", "concept_id"),
+    )
