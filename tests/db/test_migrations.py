@@ -123,6 +123,16 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                     "idx_api_metrics_daily_date",
                     "idx_user_sessions_expires_at",
                     "idx_password_reset_tokens_expires_at",
+                    "idx_mcp_agent_tokens_user_id",
+                    "idx_mcp_agent_tokens_expires_at",
+                    "idx_changesets_concept_created",
+                    "idx_changesets_user_id",
+                    "idx_changesets_mcp_token_id",
+                    "idx_concept_versions_changeset_id",
+                    "idx_concept_versions_mcp_token_id",
+                    "idx_concept_drafts_user_status",
+                    "idx_concept_drafts_concept_status",
+                    "idx_concept_drafts_mcp_token_id",
                 }
                 existing_indexes = set(
                     conn.execute(
@@ -147,6 +157,12 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                 )
                 assert "api_metrics_daily" in existing_tables
                 assert "api_logs" not in existing_tables
+                assert "mcp_agent_tokens" in existing_tables
+                assert "changesets" in existing_tables
+
+                # Vérifier la réversibilité de la migration BDD-4 (downgrade 447206d9ec3f -> upgrade head)
+                command.downgrade(alembic_cfg, "447206d9ec3f")
+                command.upgrade(alembic_cfg, "head")
 
                 cv_columns = (
                     conn.execute(

@@ -185,6 +185,9 @@ class Concept(Base):
     drafts: Mapped[List["ConceptDraft"]] = relationship(
         "ConceptDraft", back_populates="concept", cascade="all, delete-orphan"
     )
+    changesets: Mapped[List["Changeset"]] = relationship(
+        "Changeset", back_populates="concept", cascade="all, delete-orphan"
+    )
 
     # Relations (Self-referencing through Relation table)
     outgoing_relations: Mapped[List["Relation"]] = relationship(
@@ -315,8 +318,15 @@ class User(Base):
         "Notification", back_populates="user", cascade="all, delete-orphan"
     )
     drafts: Mapped[List["ConceptDraft"]] = relationship(
-        "ConceptDraft", back_populates="user", cascade="all, delete-orphan"
+        "ConceptDraft",
+        foreign_keys="[ConceptDraft.user_id]",
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
+    mcp_tokens: Mapped[List["McpAgentToken"]] = relationship(
+        "McpAgentToken", back_populates="user", cascade="all, delete-orphan"
+    )
+    changesets: Mapped[List["Changeset"]] = relationship("Changeset", back_populates="user")
 
     __table_args__ = (CheckConstraint("role = ANY (ARRAY['admin', 'user', 'moderator'])", name="users_role_check"),)
 
@@ -487,6 +497,61 @@ class UserSession(Base):
     )
 
 
+class McpAgentToken(Base):
+    __tablename__ = "mcp_agent_tokens"
+
+    id: Mapped[PyUUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[PyUUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    agent_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    scopes: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[\"read\"]'::jsonb"))
+    publication_mode: Mapped[str] = mapped_column(String(20), nullable=False, server_default="manual_review")
+    rate_limit_per_hour: Mapped[int] = mapped_column(Integer, nullable=False, server_default="60")
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relations
+    user: Mapped["User"] = relationship("User", back_populates="mcp_tokens")
+    changesets: Mapped[List["Changeset"]] = relationship("Changeset", back_populates="mcp_token")
+
+    __table_args__ = (
+        Index("idx_mcp_agent_tokens_user_id", "user_id"),
+        Index("idx_mcp_agent_tokens_expires_at", "expires_at"),
+    )
+
+
+class Changeset(Base):
+    __tablename__ = "changesets"
+
+    id: Mapped[PyUUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
+    user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    mcp_token_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("mcp_agent_tokens.id", ondelete="SET NULL"))
+    edit_source: Mapped[str] = mapped_column(String(20), nullable=False)
+    summary: Mapped[Optional[str]] = mapped_column(Text)
+    is_rolled_back: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    rolled_back_by_changeset_id: Mapped[Optional[PyUUID]] = mapped_column(
+        ForeignKey("changesets.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relations
+    concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="changesets")
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="changesets")
+    mcp_token: Mapped[Optional["McpAgentToken"]] = relationship("McpAgentToken", back_populates="changesets")
+    versions: Mapped[List["ConceptVersion"]] = relationship("ConceptVersion", back_populates="changeset")
+
+    __table_args__ = (
+        CheckConstraint("edit_source IN ('web', 'draft', 'mcp', 'rollback')", name="chk_changesets_edit_source"),
+        Index("idx_changesets_concept_created", "concept_id", created_at.desc()),
+        Index("idx_changesets_user_id", "user_id"),
+        Index("idx_changesets_mcp_token_id", "mcp_token_id"),
+    )
+
+
 class ConceptVersion(Base):
     __tablename__ = "concept_versions"
 
@@ -501,15 +566,20 @@ class ConceptVersion(Base):
     global_version: Mapped[Optional[int]] = mapped_column(Integer)
     is_rollback: Mapped[bool] = mapped_column(Boolean, server_default="false")
     note: Mapped[Optional[str]] = mapped_column(Text)
+    changeset_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("changesets.id", ondelete="SET NULL"))
+    mcp_token_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("mcp_agent_tokens.id", ondelete="SET NULL"))
 
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="versions")
     modifier: Mapped[Optional["User"]] = relationship("User", back_populates="modified_versions")
+    changeset: Mapped[Optional["Changeset"]] = relationship("Changeset", back_populates="versions")
 
     __table_args__ = (
         Index("idx_concept_versions_concept_id", "concept_id"),
         Index("idx_concept_versions_modified_at", "modified_at"),
         Index("idx_concept_versions_modified_by", "modified_by"),
+        Index("idx_concept_versions_changeset_id", "changeset_id"),
+        Index("idx_concept_versions_mcp_token_id", "mcp_token_id"),
     )
 
 
@@ -553,16 +623,31 @@ class ConceptDraft(Base):
     user_id: Mapped[PyUUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
     draft_data: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
+    mcp_token_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("mcp_agent_tokens.id", ondelete="SET NULL"))
+    agent_summary: Mapped[Optional[str]] = mapped_column(Text)
+    base_global_version: Mapped[Optional[int]] = mapped_column(Integer)
+    reviewed_by: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     # Relations
-    user: Mapped["User"] = relationship("User", back_populates="drafts")
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id], back_populates="drafts")
+    reviewer: Mapped[Optional["User"]] = relationship("User", foreign_keys=[reviewed_by])
     concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="drafts")
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'pending_review', 'approved', 'rejected', 'superseded')",
+            name="chk_concept_drafts_status",
+        ),
         Index("idx_concept_drafts_user_id", "user_id"),
         Index("idx_concept_drafts_concept_id", "concept_id"),
+        Index("idx_concept_drafts_user_status", "user_id", "status"),
+        Index("idx_concept_drafts_concept_status", "concept_id", "status"),
+        Index("idx_concept_drafts_mcp_token_id", "mcp_token_id"),
     )

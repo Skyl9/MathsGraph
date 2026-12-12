@@ -4,11 +4,12 @@ import copy
 import json
 import logging
 from typing import List, Any, Sequence
+from uuid import UUID as PyUUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException, ConflictException
-from app.db.models import Concept, Relation, Alias, ForeignName, ConceptVersion
+from app.db.models import Concept, Relation, Alias, ForeignName, ConceptVersion, Changeset, Source
 from app.schemas import UpdateConceptDict
 from app.schemas.concept import ConceptName, RollbackConcept, ConceptCreate
 from app.schemas.history import History
@@ -361,6 +362,8 @@ class ConceptService:
         new_version,
         note: str | None = None,
         rollback: bool = False,
+        changeset_id: PyUUID | None = None,
+        mcp_token_id: PyUUID | None = None,
     ):
         if str(old_version) == str(new_version):
             return
@@ -386,6 +389,8 @@ class ConceptService:
             global_version=global_version,
             version_number=version_number,
             is_rollback=rollback,
+            changeset_id=changeset_id,
+            mcp_token_id=mcp_token_id,
         )
         await self.repo.add(new_v)
         await self.repo.flush()
@@ -394,59 +399,104 @@ class ConceptService:
         rows = await self.repo.get_all_concepts_name()
         return [ConceptName(id=row.id, nom=row.nom) for row in rows]
 
-    async def updateConcept(self, concept_id: int, data: UpdateConceptDict, rollback: bool = False) -> None:
-        data_dict = data.model_dump() if isinstance(data, UpdateConceptDict) else data
-
-        concept = await self.repo.get_concept_by_id(concept_id)
-        if not concept:
-            raise NotFoundException(detail="Concept non trouvé")
-
-        field_name = data_dict["field"]
-        new_value_raw = data_dict["value"]
-
-        # Routage propre vers les méthodes spécialisées
+    async def _apply_field_change(self, concept: Concept, field_name: str, new_value_raw: Any) -> tuple[Any, Any]:
+        """Applique la modification d'un champ sur le concept sans commiter."""
         if field_name in ["nom", "enonce", "demonstration", "verification"]:
             old_value = getattr(concept, field_name)
             setattr(concept, field_name, new_value_raw)
-            new_value = new_value_raw
+            return old_value, new_value_raw
 
-        elif field_name == "type":
-            old_value, new_value = await self._update_type(concept, new_value_raw)
-        elif field_name == "categorie":
-            old_value, new_value = await self._update_category(concept, new_value_raw)
-        elif field_name == "mathematicien":
-            old_value, new_value = await self._update_mathematicien(concept, new_value_raw)
-        elif field_name == "relations":
-            old_value, new_value = await self._update_relations(concept_id, new_value_raw)
-        elif field_name == "sources":
-            old_value, new_value = await self._update_sources(concept_id, new_value_raw)
-        elif field_name == "aliases":
-            old_value, new_value = await self._update_aliases(concept_id, new_value_raw)
-        elif field_name == "noms_etrangers":
-            old_value, new_value = await self._update_foreign_names(concept_id, new_value_raw)
-        else:
-            old_value, new_value = None, None
+        if field_name == "type":
+            return await self._update_type(concept, new_value_raw)
+        if field_name == "categorie":
+            return await self._update_category(concept, new_value_raw)
+        if field_name == "mathematicien":
+            return await self._update_mathematicien(concept, new_value_raw)
+        if field_name == "relations":
+            return await self._update_relations(concept.id, new_value_raw)
+        if field_name == "sources":
+            return await self._update_sources(concept.id, new_value_raw)
+        if field_name == "aliases":
+            return await self._update_aliases(concept.id, new_value_raw)
+        if field_name == "noms_etrangers":
+            return await self._update_foreign_names(concept.id, new_value_raw)
+        return None, None
 
-        # Historisation centralisée
-        await self.add_concept_version(
-            username=data_dict["username"],
-            concept_id=concept_id,
-            field_modified=field_name,
-            old_version=old_value,
-            new_version=new_value,
-            rollback=rollback,
-            note=data_dict.get("note"),
-        )
-        await self.repo.commit()
+    async def apply_concept_changeset(
+        self,
+        concept_id: int,
+        changes: dict[str, Any],
+        username: str,
+        *,
+        edit_source: str = "web",
+        summary: str | None = None,
+        note: str | None = None,
+        mcp_token_id: PyUUID | None = None,
+        base_global_version: int | None = None,
+        rollback: bool = False,
+        rolled_back_by_changeset_id: PyUUID | None = None,
+    ) -> Changeset:
+        """Applique atomiquement un lot de modifications sur un concept en 1 seul COMMIT."""
+        try:
+            concept = await self.repo.get_concept_by_id_for_update(concept_id)
+            if not concept:
+                raise NotFoundException(detail="Concept non trouvé")
 
-        # Invalidation du cache Redis global du graphe
+            user_id = await self.repo.get_user_id_by_username(username)
+            if not user_id:
+                raise NotFoundException(detail=f"Utilisateur {username} introuvable")
+
+            if base_global_version is not None:
+                current_global_version = await self.repo.get_current_global_version(concept_id)
+                if current_global_version != base_global_version:
+                    raise ConflictException(
+                        detail=(
+                            f"Conflit de version optimiste : version attendue {base_global_version}, "
+                            f"version actuelle {current_global_version}."
+                        )
+                    )
+
+            changeset = Changeset(
+                concept_id=concept_id,
+                user_id=user_id,
+                mcp_token_id=mcp_token_id,
+                edit_source=edit_source,
+                summary=summary or note,
+                is_rolled_back=rollback,
+                rolled_back_by_changeset_id=rolled_back_by_changeset_id,
+            )
+            await self.repo.add(changeset)
+            await self.repo.flush()
+
+            modified_fields: list[str] = []
+            for field_name, new_value_raw in changes.items():
+                old_value, new_value = await self._apply_field_change(concept, field_name, new_value_raw)
+                await self.add_concept_version(
+                    username=username,
+                    concept_id=concept_id,
+                    field_modified=field_name,
+                    old_version=old_value,
+                    new_version=new_value,
+                    rollback=rollback,
+                    note=note or summary,
+                    changeset_id=changeset.id,
+                    mcp_token_id=mcp_token_id,
+                )
+                modified_fields.append(field_name)
+
+            await self.repo.commit()
+        except Exception:
+            await self.repo.rollback()
+            raise
+
+        # Invalidation du cache Redis global du graphe (post-commit)
         try:
             await invalidate_graph_cache()
             await redis_db.delete(f"mathgraph:concept:{concept_id}")
         except Exception as e:
             logger.warning(f"Erreur lors de l'invalidation du cache Redis: {e}")
 
-        # Notifications pour les abonnés
+        # Notifications pour les abonnés (post-commit)
         try:
             query = select(UserFavorite.user_id).where(
                 UserFavorite.concept_id == concept_id, UserFavorite.notify_on_change.is_(True)
@@ -454,33 +504,47 @@ class ConceptService:
             result = await self.db.execute(query)
             user_ids = result.scalars().all()
             if user_ids:
-                message = f"Le concept a été modifié ({field_name}) par {data_dict['username']}."
+                fields_label = ", ".join(modified_fields) if modified_fields else "concept"
+                message = f"Le concept a été modifié ({fields_label}) par {username}."
                 notif_service = NotificationService(self.db)
                 for u_id in user_ids:
                     await notif_service.create_notification(u_id, message, concept_id)
         except Exception as e:
             logger.warning(f"Erreur lors de la création des notifications: {e}")
 
-    async def _update_type(self, concept: Concept, new_value_raw: str):
+        return changeset
+
+    async def updateConcept(self, concept_id: int, data: UpdateConceptDict, rollback: bool = False) -> None:
+        data_dict = data.model_dump() if isinstance(data, UpdateConceptDict) else data
+        await self.apply_concept_changeset(
+            concept_id=concept_id,
+            changes={data_dict["field"]: data_dict["value"]},
+            username=data_dict["username"],
+            edit_source="rollback" if rollback else "web",
+            note=data_dict.get("note"),
+            rollback=rollback,
+        )
+
+    async def _update_type(self, concept: Concept, new_value_raw: str) -> tuple[Any, Any]:
         old_value = concept.type_id
         new_id = await self.repo.get_type_id_by_name(new_value_raw)
         if new_id is not None:
             concept.type_id = new_id
         return old_value, new_id
 
-    async def _update_category(self, concept: Concept, new_value_raw: str):
+    async def _update_category(self, concept: Concept, new_value_raw: str) -> tuple[Any, Any]:
         old_value = concept.categorie_id
         new_id = await self.repo.get_category_id_by_name(new_value_raw)
         concept.categorie_id = new_id
         return old_value, new_id
 
-    async def _update_mathematicien(self, concept: Concept, new_value_raw: str):
+    async def _update_mathematicien(self, concept: Concept, new_value_raw: str) -> tuple[Any, Any]:
         old_value = concept.mathematicien_id
         new_id = await self.repo.get_mathematicien_id_by_name(new_value_raw)
         concept.mathematicien_id = new_id
         return old_value, new_id
 
-    async def _update_relations(self, concept_id: int, new_value_raw: list):
+    async def _update_relations(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
         current_rels = await self.repo.get_concept_relations(concept_id)
 
         old_value_list = [
@@ -517,7 +581,8 @@ class ConceptService:
 
         return json.dumps(old_value_list), json.dumps(new_value_list)
 
-    async def _update_sources(self, concept_id: int, new_value_raw: list):
+    async def _update_sources(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
+        """Synchronise les associations `concepts_sources` sans jamais muter une `Source` existante."""
         current_sources = await self.repo.get_concept_sources(concept_id)
 
         old_value_list = [
@@ -525,29 +590,59 @@ class ConceptService:
             for s in current_sources
         ]
 
+        await self.repo.delete_concept_sources(concept_id)
+
+        linked_sources: list[Source] = []
+        seen_ids: set[int] = set()
+
         for s_data in new_value_raw:
-            source = await self.repo.get_source_by_id(s_data["id"])
-            if source:
-                source.titre = s_data["titre"]
-                source.auteur = s_data["auteur"]
-                source.annee = s_data["annee"]
-                source.url = s_data["url"]
-                source.type = s_data["type"]
+            if isinstance(s_data, int):
+                source = await self.repo.get_source_by_id(s_data)
+                if not source:
+                    raise NotFoundException(detail=f"Source {s_data} introuvable")
+            elif isinstance(s_data, dict) and s_data.get("id") is not None:
+                source_id = int(s_data["id"])
+                source = await self.repo.get_source_by_id(source_id)
+                if not source:
+                    raise NotFoundException(detail=f"Source {source_id} introuvable")
+            elif isinstance(s_data, dict):
+                source = Source(
+                    titre=s_data.get("titre"),
+                    auteur=s_data.get("auteur"),
+                    annee=s_data.get("annee"),
+                    url=s_data.get("url"),
+                    type=s_data.get("type", "autre"),
+                    doi=s_data.get("doi"),
+                    isbn=s_data.get("isbn"),
+                    date_publication=s_data.get("date_publication"),
+                    editeur=s_data.get("editeur"),
+                    langue=s_data.get("langue") or "fr",
+                    abstract=s_data.get("abstract"),
+                )
+                await self.repo.add(source)
+                await self.repo.flush()
+            else:
+                continue
+
+            if source.id not in seen_ids:
+                seen_ids.add(source.id)
+                await self.repo.link_concept_source(concept_id, source.id)
+                linked_sources.append(source)
 
         new_value_list = [
             {
-                "id": s["id"],
-                "titre": s["titre"],
-                "auteur": s["auteur"],
-                "annee": s["annee"],
-                "url": s["url"],
-                "type": s["type"],
+                "id": s.id,
+                "titre": s.titre,
+                "auteur": s.auteur,
+                "annee": s.annee,
+                "url": s.url,
+                "type": s.type,
             }
-            for s in new_value_raw
+            for s in linked_sources
         ]
         return json.dumps(old_value_list), json.dumps(new_value_list)
 
-    async def _update_aliases(self, concept_id: int, new_value_raw: list):
+    async def _update_aliases(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
         current_aliases = await self.repo.get_concept_aliases(concept_id)
         old_value = json.dumps([a.alias for a in current_aliases])
 
@@ -557,7 +652,7 @@ class ConceptService:
 
         return old_value, json.dumps(new_value_raw)
 
-    async def _update_foreign_names(self, concept_id: int, new_value_raw: list):
+    async def _update_foreign_names(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
         current_fn = await self.repo.get_concept_foreign_names(concept_id)
         old_value = json.dumps(
             [

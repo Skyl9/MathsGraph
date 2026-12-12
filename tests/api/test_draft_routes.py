@@ -57,9 +57,31 @@ async def test_publish_draft(async_client: AsyncClient, setup_user_token_admin, 
     response = await async_client.post(f"/drafts/{draft_id}/publish", headers=headers)
     assert response.status_code == status.HTTP_200_OK
 
-    # Verify draft is deleted
+    # Verify draft is kept for audit with status='approved'
     get_resp = await async_client.get(f"/drafts/{draft_id}", headers=headers)
-    assert get_resp.status_code == status.HTTP_404_NOT_FOUND
+    assert get_resp.status_code == status.HTTP_200_OK
+    draft_data = get_resp.json()["data"]
+    assert draft_data["status"] == "approved"
+    assert draft_data["reviewed_by"] is not None
+    assert draft_data["reviewed_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_publish_draft_optimistic_conflict(async_client: AsyncClient, setup_user_token_admin, setup_test_concept):
+    token = setup_user_token_admin["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    draft_payload = {
+        "concept_id": setup_test_concept["id"],
+        "draft_data": {"enonce": "Enoncé en conflit"},
+        "base_global_version": 999,
+    }
+    create_resp = await async_client.post("/drafts/", json=draft_payload, headers=headers)
+    assert create_resp.status_code == status.HTTP_200_OK
+    draft_id = create_resp.json()["data"]["id"]
+
+    response = await async_client.post(f"/drafts/{draft_id}/publish", headers=headers)
+    assert response.status_code == status.HTTP_409_CONFLICT
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, delete, or_
+from sqlalchemy import select, func, desc, delete, insert, or_
 from sqlalchemy.orm import selectinload, joinedload
 from app.db.models import (
     Concept,
@@ -12,6 +12,7 @@ from app.db.models import (
     Category,
     Type,
     User,
+    concepts_sources,
 )
 
 
@@ -90,6 +91,11 @@ class ConceptRepository:
     async def get_concept_by_id(self, concept_id: int):
         return await self.db.get(Concept, concept_id)
 
+    async def get_concept_by_id_for_update(self, concept_id: int):
+        query = select(Concept).where(Concept.id == concept_id).with_for_update()
+        result = await self.db.execute(query)
+        return result.scalar_one_or_none()
+
     async def get_type_id_by_name(self, name: str):
         query = select(Type.id).where(Type.type == name)
         return await self.db.scalar(query)
@@ -119,6 +125,12 @@ class ConceptRepository:
 
     async def get_source_by_id(self, source_id: int):
         return await self.db.get(Source, source_id)
+
+    async def delete_concept_sources(self, concept_id: int):
+        await self.db.execute(delete(concepts_sources).where(concepts_sources.c.concept_id == concept_id))
+
+    async def link_concept_source(self, concept_id: int, source_id: int):
+        await self.db.execute(insert(concepts_sources).values(concept_id=concept_id, source_id=source_id))
 
     async def get_concept_aliases(self, concept_id: int):
         query = select(Alias).where(Alias.concept_id == concept_id)
@@ -170,6 +182,12 @@ class ConceptRepository:
         )
         return await self.db.scalar(query_v)
 
+    async def get_current_global_version(self, concept_id: int) -> int:
+        query_gv = select(func.coalesce(func.max(ConceptVersion.global_version), 0)).where(
+            ConceptVersion.concept_id == concept_id
+        )
+        return int(await self.db.scalar(query_gv) or 0)
+
     async def get_next_global_version(self, concept_id: int):
         await self.db.execute(select(Concept.id).where(Concept.id == concept_id).with_for_update())
 
@@ -186,6 +204,9 @@ class ConceptRepository:
 
     async def commit(self):
         await self.db.commit()
+
+    async def rollback(self):
+        await self.db.rollback()
 
     async def get_wanted_concepts(self):
         query = (

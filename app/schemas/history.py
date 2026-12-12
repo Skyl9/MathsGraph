@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 class History(BaseModel):
     id: int = Field(description="L'identifiant unique de l'entrée d'historique.", examples=[1])
     concept_id: int = Field(description="L'identifiant du concept modifié.", examples=[42])
-    modified_by: UUID = Field(
+    modified_by: Optional[UUID] = Field(
+        default=None,
         description="L'identifiant de l'utilisateur ayant fait la modification.",
         examples=["123e4567-e89b-12d3-a456-426614174000"],
     )
@@ -27,4 +28,12 @@ class History(BaseModel):
         default=None,
         description="Une note optionnelle justifiant la modification.",
         examples=["Correction d'une faute de frappe"],
+    )
+    changeset_id: Optional[UUID] = Field(
+        default=None,
+        description="L'identifiant du changeset auquel cette révision est rattachée.",
+    )
+    mcp_token_id: Optional[UUID] = Field(
+        default=None,
+        description="L'identifiant du jeton MCP ayant initié la modification, le cas échéant.",
     )
