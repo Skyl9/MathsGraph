@@ -2,10 +2,11 @@
 """Porte de vérification canonique légère pour MathGraph Backend.
 
 Enchaîne séquentiellement :
-1. drift  : synchronisation des instructions agents (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`)
-2. ruff   : lint Python (`ruff check .`)
-3. mypy   : typage statique (`mypy app/`)
-4. pytest : suite de tests (`pytest tests/`)
+1. drift       : synchronisation des instructions agents (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`)
+2. ruff        : lint Python (`ruff check .`)
+3. ruff-format : formatage Python (`ruff format --check .`)
+4. mypy        : typage statique (`mypy app/`)
+5. pytest      : suite de tests (`pytest tests/`)
 
 Utilisation :
     uv run python scripts/verify.py
@@ -41,11 +42,15 @@ def run_step(name: str, cmd: list[str]) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Porte de vérification légère MathGraph Backend.")
-    parser.add_argument("--fix", action="store_true", help="Resynchronise les instructions et applique ruff --fix.")
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="Resynchronise les instructions et applique ruff check --fix + ruff format.",
+    )
     parser.add_argument("--no-tests", action="store_true", help="Ignore l'étape pytest (contrôles statiques seuls).")
     parser.add_argument(
         "--step",
-        choices=("drift", "ruff", "mypy", "pytest"),
+        choices=("drift", "ruff", "ruff-format", "mypy", "pytest"),
         help="Exécute uniquement l'étape demandée.",
     )
     args = parser.parse_args(argv)
@@ -57,9 +62,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.fix and args.step in (None, "ruff"):
         run_step("fix:ruff", [PYTHON, "-m", "ruff", "check", "--fix", "."])
 
+    if args.fix and args.step in (None, "ruff-format"):
+        run_step("fix:ruff-format", [PYTHON, "-m", "ruff", "format", "."])
+
     steps: list[tuple[str, list[str]]] = [
         ("drift", [PYTHON, "scripts/sync_agent_instructions.py", "--check"]),
         ("ruff", [PYTHON, "-m", "ruff", "check", "."]),
+        ("ruff-format", [PYTHON, "-m", "ruff", "format", "--check", "."]),
         ("mypy", [PYTHON, "-m", "mypy", "app/"]),
         ("pytest", [PYTHON, "-m", "pytest", "tests/"]),
     ]
