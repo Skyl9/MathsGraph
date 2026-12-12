@@ -112,13 +112,17 @@ async def test_reset_password_invalid_token(db_session: AsyncSession):
 async def test_reset_password_expired_token(db_session: AsyncSession, setup_test_user):
     service = AuthService(db_session)
     import secrets
+    from app.core.security import hash_token
 
     reset_token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) - timedelta(days=2)
 
     await db_session.execute(
-        text("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (:user_id, :token, :expires_at)"),
-        {"user_id": setup_test_user["id"], "token": reset_token, "expires_at": expires_at},
+        text(
+            "INSERT INTO password_reset_tokens (user_id, token_sha256, expires_at) "
+            "VALUES (:user_id, :token_sha256, :expires_at)"
+        ),
+        {"user_id": setup_test_user["id"], "token_sha256": hash_token(reset_token), "expires_at": expires_at},
     )
     await db_session.commit()
 

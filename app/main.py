@@ -1,6 +1,7 @@
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -95,15 +96,30 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore
 
 
-async def insert_api_log(endpoint: str, method: str, status_code: int, duration_ms: float):
-    """Insère un log dans la base de données en arrière-plan."""
+async def upsert_api_metric_daily(endpoint: str, method: str, status_code: int, duration_ms: float):
+    """Agrège une requête API dans `api_metrics_daily` en arrière-plan."""
     try:
+        metric_date = datetime.now(timezone.utc).date()
+        error_inc = 1 if status_code >= 400 else 0
         async with AsyncSessionLocal() as session:
             await session.execute(
                 text(
-                    "INSERT INTO api_logs (endpoint, method, status_code, duration_ms) VALUES (:ep, :meth, :status, :dur)"
+                    """
+                    INSERT INTO api_metrics_daily (metric_date, method, endpoint, hits, error_count, total_duration_ms)
+                    VALUES (:metric_date, :method, :endpoint, 1, :error_inc, :duration_ms)
+                    ON CONFLICT (metric_date, method, endpoint) DO UPDATE SET
+                        hits = api_metrics_daily.hits + 1,
+                        error_count = api_metrics_daily.error_count + EXCLUDED.error_count,
+                        total_duration_ms = api_metrics_daily.total_duration_ms + EXCLUDED.total_duration_ms
+                    """
                 ),
-                {"ep": endpoint, "meth": method, "status": status_code, "dur": duration_ms},
+                {
+                    "metric_date": metric_date,
+                    "method": method[:10],
+                    "endpoint": endpoint[:255],
+                    "error_inc": error_inc,
+                    "duration_ms": duration_ms,
+                },
             )
             await session.commit()
     except Exception as e:
@@ -135,12 +151,19 @@ async def security_and_logging_middleware(request: Request, call_next):
             "frame-ancestors 'none';"
         )
 
-    # --- Logging des appels API ---
-    ignored_paths = ["/docs", "/openapi.json", "/redoc"]
-    if not any(request.url.path.startswith(p) for p in ignored_paths):
+    # --- Logging des appels API (agrégé par route template) ---
+    ignored_prefixes = ("/docs", "/openapi.json", "/redoc", "/health", "/db-health")
+    route = request.scope.get("route")
+    endpoint = (getattr(route, "path", None) or request.url.path)[:255]
+    is_polling = request.method == "GET" and endpoint in {"/admin/analytics", "/notifications"}
+    if (
+        request.method != "OPTIONS"
+        and not any(request.url.path.startswith(p) for p in ignored_prefixes)
+        and not is_polling
+    ):
         log_task = BackgroundTask(
-            insert_api_log,
-            endpoint=request.url.path,
+            upsert_api_metric_daily,
+            endpoint=endpoint,
             method=request.method,
             status_code=response.status_code,
             duration_ms=process_time,

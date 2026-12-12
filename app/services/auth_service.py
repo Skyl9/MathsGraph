@@ -3,6 +3,7 @@ import secrets
 from datetime import timedelta, datetime, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from uuid import uuid4
 
 import aiosmtplib
 from fastapi import HTTPException, status
@@ -12,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import BadRequestException, AuthenticationException, ConflictException
-from app.core.security import get_password_hash, verify_password, create_access_token
+from app.core.security import get_password_hash, verify_password, create_access_token, hash_token
 from app.db.models import User, PasswordResetToken, UserSession
 from app.schemas.auth import PasswordResetConfirmSchema, UserCreate
 from app.schemas.TokenType import TokenPayload
@@ -62,12 +63,17 @@ class AuthService:
             )
 
         access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        jti = uuid4()
         access_token = create_access_token(
-            data=TokenPayload(sub=user.username, id=user.id, role=user.role), expires_delta=access_token_expires
+            data=TokenPayload(sub=user.username, id=user.id, role=user.role, jti=jti),
+            expires_delta=access_token_expires,
         )
 
         new_session = UserSession(
-            user_id=user.id, token=access_token, expires_at=datetime.now(timezone.utc) + access_token_expires
+            user_id=user.id,
+            jti=jti,
+            token_sha256=hash_token(access_token),
+            expires_at=datetime.now(timezone.utc) + access_token_expires,
         )
         await self.repo.add_session(new_session)
         response.set_cookie(
@@ -118,8 +124,8 @@ class AuthService:
         reset_token = secrets.token_urlsafe(32)
         expires_at = datetime.now(tz=timezone.utc) + timedelta(hours=1)
 
-        # Sauvegarder le token
-        new_token = PasswordResetToken(user_id=user.id, token=reset_token, expires_at=expires_at)
+        # Sauvegarder le token (empreinte SHA-256 uniquement)
+        new_token = PasswordResetToken(user_id=user.id, token_sha256=hash_token(reset_token), expires_at=expires_at)
         await self.repo.add_reset_token(new_token)
 
         # Générer l'e-mail contenant le lien de réinitialisation

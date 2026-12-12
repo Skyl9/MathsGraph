@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 class TokenPayload(BaseModel):
@@ -8,3 +8,8 @@ class TokenPayload(BaseModel):
         ..., description="Identifiant unique de l'utilisateur", examples=["123e4567-e89b-12d3-a456-426614174000"]
     )
     role: str = Field("user", description="Rôle associé au token", examples=["user", "admin"])
+    jti: UUID | str = Field(
+        default_factory=uuid4,
+        description="Identifiant unique du jeton (JWT ID)",
+        examples=["123e4567-e89b-12d3-a456-426614174000"],
+    )

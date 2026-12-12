@@ -136,16 +136,70 @@ async def test_recalculate_graph_layout(
 
 
 @pytest.mark.asyncio
-async def test_get_analytics_success(async_client: AsyncClient, setup_user_token_admin):
+async def test_get_analytics_success(async_client: AsyncClient, db_session: AsyncSession, setup_user_token_admin):
     """
-    Teste la récupération des statistiques API de l'admin.
+    Teste la récupération des statistiques API de l'admin depuis api_metrics_daily.
     """
+    from datetime import datetime, timezone
+    from app.db.models import ApiMetricDaily
+
+    today = datetime.now(timezone.utc).date()
+    db_session.add_all(
+        [
+            ApiMetricDaily(
+                metric_date=today,
+                method="GET",
+                endpoint="/concepts",
+                hits=10,
+                error_count=1,
+                total_duration_ms=250.0,
+            ),
+            ApiMetricDaily(
+                metric_date=today,
+                method="POST",
+                endpoint="/concepts",
+                hits=5,
+                error_count=0,
+                total_duration_ms=100.0,
+            ),
+        ]
+    )
+    await db_session.flush()
+
     headers = create_headers_token(setup_user_token_admin)
     response = await async_client.get("/admin/analytics", headers=headers)
     assert response.status_code == 200
 
     data = response.json()
     assert data["success"] is True
-    assert "daily_hits" in data["data"]
-    assert "top_routes" in data["data"]
-    assert isinstance(data["data"]["top_routes"], list)
+    analytics = data["data"]
+    assert analytics["daily_hits"] >= 15
+    assert isinstance(analytics["top_routes"], list)
+    assert any(
+        r["method"] == "GET" and r["endpoint"] == "/concepts" and r["total_hits"] >= 10 and r["avg_duration"] == 25.0
+        for r in analytics["top_routes"]
+    )
+    assert any(w["date"] == str(today) and w["hits"] >= 15 for w in analytics["weekly_hits"])
+
+
+@pytest.mark.asyncio
+async def test_middleware_metrics_route_template_and_exclusions(
+    async_client: AsyncClient, setup_test_concept, setup_user_token_admin
+):
+    """Vérifie que le middleware agrège sur le template de route et exclut sondes/OPTIONS/polling."""
+    from unittest.mock import AsyncMock, patch
+
+    with patch("app.main.upsert_api_metric_daily", new_callable=AsyncMock) as mock_upsert:
+        await async_client.get("/health")
+        await async_client.get("/db-health")
+        await async_client.options("/concepts")
+        headers = create_headers_token(setup_user_token_admin)
+        await async_client.get("/admin/analytics", headers=headers)
+        await async_client.get("/notifications", headers=headers)
+        assert mock_upsert.call_count == 0
+
+        concept_id = setup_test_concept["id"]
+        await async_client.get(f"/concepts/{concept_id}")
+        mock_upsert.assert_called_once()
+        assert mock_upsert.call_args.kwargs["endpoint"] == "/concepts/{concept_id}"
+        assert mock_upsert.call_args.kwargs["method"] == "GET"

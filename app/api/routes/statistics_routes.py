@@ -28,7 +28,7 @@ async def get_concept_views(concept_id: int, db: AsyncSession = Depends(get_db))
     "/concepts/{concept_id}",
     status_code=201,
     summary="Enregistre une vue pour un concept",
-    description="Enregistre une nouvelle vue sur un concept. Cette route capture l'adresse IP du client et l'identifiant de l'utilisateur s'il est connecté, afin de suivre les statistiques de consultation.",
+    description="Enregistre une nouvelle vue agrégée par jour pour un concept (sans stockage d'adresse IP), en comptabilisant les vues authentifiées.",
     response_model=Response,
 )
 @limiter.limit("20/minute")
@@ -38,9 +38,8 @@ async def add_concept_view(
     user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    ip_address = request.client.host if request.client else None
     user_id = user.id if user else None
 
-    result = await StatisticsService(db).add_concept_view(concept_id, user_id, ip_address)
+    result = await StatisticsService(db).add_concept_view(concept_id, user_id)
     logger.debug(f"Route POST {router.prefix}/concepts/{concept_id} a enregistré une vue.")
     return {"error": None, "data": result, "success": True, "meta": None}

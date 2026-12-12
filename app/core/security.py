@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 from typing import Optional
 
 from jose import JWTError, jwt
@@ -7,6 +8,11 @@ import bcrypt
 from app.core.config import settings
 from app.schemas.TokenType import TokenPayload
 from app.core.exceptions import ForbiddenException
+
+
+def hash_token(token: str) -> str:
+    """Retourne l'empreinte SHA-256 hexadécimale (64 caractères) d'un jeton."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def verify_admin_moderator(current_user: dict):

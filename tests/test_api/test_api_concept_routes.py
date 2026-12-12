@@ -345,7 +345,7 @@ async def test_delete_concept_cascades_and_set_null(db_session: AsyncSession, se
     await db_session.execute(concept_tags.insert().values(concept_id=concept_id, tag_id=tag.id))
 
     fav = UserFavorite(user_id=user_id, concept_id=concept_id)
-    view = ConceptView(concept_id=concept_id, user_id=user_id)
+    view = ConceptView(concept_id=concept_id, view_count=1, auth_view_count=1)
     contrib = UserContribution(user_id=user_id, concept_id=concept_id, action_type="edit")
     db_session.add_all([fav, view, contrib])
     await db_session.flush()

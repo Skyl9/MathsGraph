@@ -3,7 +3,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import User, PasswordResetToken
+from app.core.security import decode_token, hash_token
+from app.db.models import User, PasswordResetToken, UserSession
 from tests.constants import TEST_USER_EMAIL, TEST_PASSWORD, TEST_USER_NAME
 
 
@@ -28,7 +29,7 @@ async def test_register(async_client: pytest.fixture, db_session: AsyncSession):
 
 
 @pytest.mark.asyncio
-async def test_login(async_client, setup_test_user):
+async def test_login(async_client, db_session: AsyncSession, setup_test_user):
     login_data = {"username": TEST_USER_NAME, "password": TEST_PASSWORD}
     response = await async_client.post("/token", data=login_data)
 
@@ -36,6 +37,17 @@ async def test_login(async_client, setup_test_user):
     response_body = response.json()
     assert "access_token" in response_body
     assert response_body["token_type"] == "bearer"
+
+    access_token = response_body["access_token"]
+    payload = decode_token(access_token)
+    assert payload is not None
+    assert "jti" in payload
+
+    session_db = await db_session.scalar(select(UserSession).where(UserSession.user_id == setup_test_user["id"]))
+    assert session_db is not None
+    assert str(session_db.jti) == payload["jti"]
+    assert session_db.token_sha256 == hash_token(access_token)
+    assert session_db.token_sha256 != access_token
 
 
 @pytest.mark.asyncio
@@ -48,7 +60,7 @@ async def test_reset_password(async_client, db_session: AsyncSession, setup_rese
 
     # Vérifier que le mot de passe a été mis à jour (via le login par exemple, ou en vérifiant le hash)
     # Ici on fait simple: on vérifie que le token a été marqué comme utilisé
-    query = select(PasswordResetToken).where(PasswordResetToken.token == setup_reset_token["token"])
+    query = select(PasswordResetToken).where(PasswordResetToken.token_sha256 == hash_token(setup_reset_token["token"]))
     result = await db_session.execute(query)
     token_db = result.scalars().first()
     assert token_db is not None

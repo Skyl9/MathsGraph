@@ -57,7 +57,7 @@ class AdminService:
                     "method": row.method,
                     "endpoint": row.endpoint,
                     "total_hits": row.total_hits,
-                    "avg_duration": float(row.avg_duration_ms),
+                    "avg_duration": float(row.avg_duration_ms or 0.0),
                 }
                 for row in data["top_routes"]
             ],

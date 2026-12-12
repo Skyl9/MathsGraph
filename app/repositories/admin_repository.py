@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, cast, Numeric
 from sqlalchemy.orm import selectinload, joinedload
-from datetime import date, timedelta
-from app.db.models import User, UserFavorite, Concept, Category, Mathematicien, ApiLog
+from datetime import date, datetime, timedelta, timezone
+from app.db.models import User, UserFavorite, Concept, Category, Mathematicien, ApiMetricDaily
 
 
 class AdminRepository:
@@ -47,35 +47,49 @@ class AdminRepository:
         return {"items": result.scalars().all(), "total": total or 0}
 
     async def get_api_analytics(self):
+        total_hits = func.coalesce(func.sum(ApiMetricDaily.hits), 0)
+        avg_duration_expr = func.coalesce(
+            func.round(
+                cast(
+                    func.sum(ApiMetricDaily.total_duration_ms) / func.nullif(func.sum(ApiMetricDaily.hits), 0),
+                    Numeric,
+                ),
+                2,
+            ),
+            0.0,
+        )
         query_top = (
             select(
-                ApiLog.method,
-                ApiLog.endpoint,
-                func.count().label("total_hits"),
-                func.round(cast(func.avg(ApiLog.duration_ms), Numeric), 2).label("avg_duration_ms"),
+                ApiMetricDaily.method,
+                ApiMetricDaily.endpoint,
+                total_hits.label("total_hits"),
+                avg_duration_expr.label("avg_duration_ms"),
             )
-            .group_by(ApiLog.method, ApiLog.endpoint)
+            .group_by(ApiMetricDaily.method, ApiMetricDaily.endpoint)
             .order_by(desc("total_hits"))
             .limit(10)
         )
         result_top = await self.db.execute(query_top)
         top_routes = result_top.all()
 
-        today = date.today()
-        query_daily = select(func.count()).where(func.date(ApiLog.created_at) == today)
+        today = datetime.now(timezone.utc).date()
+        query_daily = select(func.coalesce(func.sum(ApiMetricDaily.hits), 0)).where(ApiMetricDaily.metric_date == today)
         daily_hits = await self.db.scalar(query_daily)
 
         seven_days_ago = today - timedelta(days=7)
         query_weekly = (
-            select(func.date(ApiLog.created_at).label("date_hit"), func.count().label("hits"))
-            .where(ApiLog.created_at >= seven_days_ago)
-            .group_by(func.date(ApiLog.created_at))
-            .order_by(func.date(ApiLog.created_at))
+            select(
+                ApiMetricDaily.metric_date.label("date_hit"),
+                func.coalesce(func.sum(ApiMetricDaily.hits), 0).label("hits"),
+            )
+            .where(ApiMetricDaily.metric_date >= seven_days_ago)
+            .group_by(ApiMetricDaily.metric_date)
+            .order_by(ApiMetricDaily.metric_date)
         )
         result_weekly = await self.db.execute(query_weekly)
         weekly_data = result_weekly.all()
 
-        return {"top_routes": top_routes, "daily_hits": daily_hits, "weekly_data": weekly_data}
+        return {"top_routes": top_routes, "daily_hits": daily_hits or 0, "weekly_data": weekly_data}
 
     async def get_recent_activity_concepts(self, limit: int):
         query_concepts = (

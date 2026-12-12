@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID as PyUUID
+from app.core.security import hash_token
 from app.db.models import User, PasswordResetToken, UserSession
 
 
@@ -41,7 +42,11 @@ class AuthRepository:
         await self.db.flush()
 
     async def get_valid_reset_token(self, token: str):
-        query = select(PasswordResetToken).where(PasswordResetToken.token == token, PasswordResetToken.used.is_(False))
+        token_hash = hash_token(token)
+        query = select(PasswordResetToken).where(
+            PasswordResetToken.token_sha256 == token_hash,
+            PasswordResetToken.used.is_(False),
+        )
         result = await self.db.execute(query)
         return result.scalars().first()
 

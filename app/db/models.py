@@ -9,6 +9,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Date,
+    Double,
     ForeignKey,
     Text,
     Float,
@@ -21,7 +22,7 @@ from sqlalchemy import (
     Enum,
     text,
 )
-from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.schemas.enums import VueLayout
@@ -305,7 +306,6 @@ class User(Base):
 
     # Relations
     comments: Mapped[List["Comment"]] = relationship("Comment", back_populates="user")
-    views: Mapped[List["ConceptView"]] = relationship("ConceptView", back_populates="user")
     favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="user")
     contributions: Mapped[List["UserContribution"]] = relationship("UserContribution", back_populates="user")
     sessions: Mapped[List["UserSession"]] = relationship("UserSession", back_populates="user")
@@ -356,36 +356,32 @@ class Comment(Base):
 class ConceptView(Base):
     __tablename__ = "concept_views"
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
-    user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    viewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    ip_address: Mapped[Optional[str]] = mapped_column(INET)
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True)
+    view_date: Mapped[date] = mapped_column(Date, primary_key=True, server_default=text("CURRENT_DATE"))
+    view_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    auth_view_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="views")
-    user: Mapped[Optional["User"]] = relationship("User", back_populates="views")
-
-    __table_args__ = (
-        Index("idx_concept_views_user_id", "user_id"),
-        Index("idx_concept_views_concept_id", "concept_id"),
-    )
 
 
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    token: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    user_id: Mapped[PyUUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     used: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
     # Relations
-    user: Mapped[Optional["User"]] = relationship("User", back_populates="reset_tokens")
+    user: Mapped["User"] = relationship("User", back_populates="reset_tokens")
 
-    __table_args__ = (Index("idx_password_reset_tokens_user_id", "user_id"),)
+    __table_args__ = (
+        Index("idx_password_reset_tokens_user_id", "user_id"),
+        Index("idx_password_reset_tokens_expires_at", "expires_at"),
+    )
 
 
 class UserContribution(Base):
@@ -476,15 +472,19 @@ class UserSession(Base):
     __tablename__ = "user_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    user_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    token: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    user_id: Mapped[PyUUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    jti: Mapped[PyUUID] = mapped_column(unique=True, nullable=False, default=uuid.uuid4)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # Relations
-    user: Mapped[Optional["User"]] = relationship("User", back_populates="sessions")
+    user: Mapped["User"] = relationship("User", back_populates="sessions")
 
-    __table_args__ = (Index("idx_user_sessions_user_id", "user_id"),)
+    __table_args__ = (
+        Index("idx_user_sessions_user_id", "user_id"),
+        Index("idx_user_sessions_expires_at", "expires_at"),
+    )
 
 
 class ConceptVersion(Base):
@@ -513,20 +513,17 @@ class ConceptVersion(Base):
     )
 
 
-class ApiLog(Base):
-    __tablename__ = "api_logs"
+class ApiMetricDaily(Base):
+    __tablename__ = "api_metrics_daily"
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    endpoint: Mapped[str] = mapped_column(String(255), nullable=False)
-    method: Mapped[str] = mapped_column(String(10), nullable=False)
-    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
-    duration_ms: Mapped[float] = mapped_column(Float, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    metric_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    method: Mapped[str] = mapped_column(String(10), primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(255), primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    total_duration_ms: Mapped[float] = mapped_column(Double, nullable=False, server_default="0.0")
 
-    __table_args__ = (
-        Index("idx_api_logs_created_at", "created_at"),
-        Index("idx_api_logs_endpoint", "endpoint"),
-    )
+    __table_args__ = (Index("idx_api_metrics_daily_date", metric_date.desc()),)
 
 
 class Notification(Base):

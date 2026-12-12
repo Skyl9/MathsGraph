@@ -214,16 +214,22 @@ async def setup_test_source(db_session: AsyncSession):
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_reset_token(db_session: AsyncSession, setup_test_user):
+    from app.core.security import hash_token
+
     user = setup_test_user
-    time = datetime.datetime.now() + datetime.timedelta(days=1)
+    time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+    raw_token = "token"
     result = await db_session.execute(
         text(
-            "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (:user_id, :token, :expires_at) RETURNING *"
+            "INSERT INTO password_reset_tokens (user_id, token_sha256, expires_at) "
+            "VALUES (:user_id, :token_sha256, :expires_at) RETURNING *"
         ),
-        {"user_id": user["id"], "token": "token", "expires_at": time},
+        {"user_id": user["id"], "token_sha256": hash_token(raw_token), "expires_at": time},
     )
     await db_session.commit()
-    yield dict(result.mappings().first())
+    row = dict(result.mappings().first())
+    row["token"] = raw_token
+    yield row
 
 
 # Fixture pour obtenir une instance du CommentsService

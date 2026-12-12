@@ -105,7 +105,7 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                     )
                     assert triggers == [expected_tg]
 
-                # Vérifier la présence des 13 index FK et la suppression des 2 index inutiles
+                # Vérifier la présence des 13 index FK + index BDD-3 et la suppression des 2 index inutiles
                 expected_indexes = {
                     "idx_aliases_concept_id",
                     "idx_foreign_name_concept_langue",
@@ -120,6 +120,9 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                     "idx_user_favorites_category_id",
                     "idx_user_favorites_mathematicien_id",
                     "idx_user_favorites_type_id",
+                    "idx_api_metrics_daily_date",
+                    "idx_user_sessions_expires_at",
+                    "idx_password_reset_tokens_expires_at",
                 }
                 existing_indexes = set(
                     conn.execute(
@@ -132,6 +135,110 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                 assert expected_indexes.issubset(existing_indexes)
                 assert "idx_concepts_nom" not in existing_indexes
                 assert "idx_concepts_verification" not in existing_indexes
+
+                # Vérifier les tables BDD-3 (api_metrics_daily remplace api_logs, concept_views sans IP)
+                existing_tables = set(
+                    conn.execute(
+                        text("SELECT tablename FROM pg_tables WHERE schemaname = :schema"),
+                        {"schema": ALEMBIC_TEST_SCHEMA},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert "api_metrics_daily" in existing_tables
+                assert "api_logs" not in existing_tables
+
+                cv_columns = (
+                    conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = :schema AND table_name = 'concept_views' "
+                            "ORDER BY ordinal_position"
+                        ),
+                        {"schema": ALEMBIC_TEST_SCHEMA},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert cv_columns == ["concept_id", "view_date", "view_count", "auth_view_count"]
+
+                # Vérifier la migration de données legacy BDD-3 (downgrade -> seed -> upgrade head)
+                import hashlib
+
+                command.downgrade(alembic_cfg, "ba80713e8d67")
+                user_id = conn.execute(
+                    text(
+                        "INSERT INTO users (id, username, email, password_hash) "
+                        "VALUES (gen_random_uuid(), 'legacy_u', 'legacy@example.com', 'h') RETURNING id"
+                    )
+                ).scalar_one()
+                type_id = conn.execute(text("INSERT INTO type (type) VALUES ('théorème') RETURNING id")).scalar_one()
+                concept_id = conn.execute(
+                    text(
+                        "INSERT INTO concepts (nom, enonce, type_id) "
+                        "VALUES ('Legacy Concept', 'Legacy enonce', :tid) RETURNING id"
+                    ),
+                    {"tid": type_id},
+                ).scalar_one()
+                conn.execute(
+                    text(
+                        "INSERT INTO api_logs (endpoint, method, status_code, duration_ms, created_at) VALUES "
+                        "('/concepts', 'GET', 200, 12.5, now()), "
+                        "('/concepts', 'GET', 500, 27.5, now())"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO concept_views (concept_id, user_id, viewed_at, ip_address) VALUES "
+                        "(:cid, NULL, now(), '127.0.0.1'), "
+                        "(:cid, :uid, now(), '127.0.0.2')"
+                    ),
+                    {"cid": concept_id, "uid": user_id},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO user_sessions (user_id, token, expires_at) "
+                        "VALUES (:uid, 'raw-session-token', now() + interval '1 day')"
+                    ),
+                    {"uid": user_id},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO password_reset_tokens (user_id, token, expires_at) "
+                        "VALUES (:uid, 'raw-reset-token', now() + interval '1 day')"
+                    ),
+                    {"uid": user_id},
+                )
+                conn.commit()
+
+                command.upgrade(alembic_cfg, "head")
+
+                metric_row = conn.execute(
+                    text(
+                        "SELECT hits, error_count, total_duration_ms FROM api_metrics_daily "
+                        "WHERE method = 'GET' AND endpoint = '/concepts'"
+                    )
+                ).one()
+                assert metric_row == (2, 1, 40.0)
+
+                cv_row = conn.execute(
+                    text("SELECT view_count, auth_view_count FROM concept_views WHERE concept_id = :cid"),
+                    {"cid": concept_id},
+                ).one()
+                assert cv_row == (2, 1)
+
+                sess_row = conn.execute(
+                    text("SELECT jti, token_sha256 FROM user_sessions WHERE user_id = :uid"),
+                    {"uid": user_id},
+                ).one()
+                assert sess_row[0] is not None
+                assert sess_row[1] == hashlib.sha256(b"raw-session-token").hexdigest()
+
+                reset_hash = conn.execute(
+                    text("SELECT token_sha256 FROM password_reset_tokens WHERE user_id = :uid"),
+                    {"uid": user_id},
+                ).scalar_one()
+                assert reset_hash == hashlib.sha256(b"raw-reset-token").hexdigest()
             finally:
                 conn.rollback()
                 conn.execute(text("SET search_path TO public"))
