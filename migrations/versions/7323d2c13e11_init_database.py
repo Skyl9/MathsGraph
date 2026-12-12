@@ -51,26 +51,6 @@ create table mathematiciens
 create index idx_mathematiciens_domaine
     on mathematiciens (domaine);
 
-create table sources
-(
-    id               integer     default nextval('relations_id_seq'::regclass) not null
-        constraint id
-            primary key,
-    titre            text,
-    auteur           text,
-    annee            integer,
-    url              text,
-    type             text                                                      not null
-        constraint sources_type_check
-            check (type = ANY (ARRAY ['livre'::text, 'article'::text, 'site_web'::text, 'autre'::text])),
-    doi              varchar(255),
-    isbn             varchar(13),
-    date_publication date,
-    editeur          varchar(255),
-    langue           varchar(10) default 'fr'::character varying,
-    abstract         text
-);
-
 create table tags
 (
     id   serial
@@ -146,6 +126,50 @@ create index idx_concepts_nom
 create index idx_concepts_verification
     on concepts (verification);
 
+create table relations
+(
+    id             serial
+        primary key,
+    concept_source integer
+        references concepts
+            on delete cascade,
+    concept_cible  integer
+        references concepts
+            on delete cascade,
+    type_relation  text not null
+        constraint relations_type_relation_check
+            check (type_relation = ANY
+                   (ARRAY ['utilise'::text, 'implication'::text, 'equivalence'::text, 'reciproque'::text])),
+    date_relation  timestamp,
+    description    text
+);
+
+create index idx_relations_cible
+    on relations (concept_cible);
+
+create index idx_relations_source
+    on relations (concept_source);
+
+create table sources
+(
+    id               integer     default nextval('relations_id_seq'::regclass) not null
+        constraint id
+            primary key,
+    titre            text,
+    auteur           text,
+    annee            integer,
+    url              text,
+    type             text                                                      not null
+        constraint sources_type_check
+            check (type = ANY (ARRAY ['livre'::text, 'article'::text, 'site_web'::text, 'autre'::text])),
+    doi              varchar(255),
+    isbn             varchar(13),
+    date_publication date,
+    editeur          varchar(255),
+    langue           varchar(10) default 'fr'::character varying,
+    abstract         text
+);
+
 create table concepts_sources
 (
     concept_id integer not null
@@ -184,34 +208,6 @@ create table positions
     z          double precision not null,
     unique (concept_id, vue)
 );
-
-
-
-create table relations
-(
-    id             serial
-        primary key,
-    concept_source integer
-        references concepts
-            on delete cascade,
-    concept_cible  integer
-        references concepts
-            on delete cascade,
-    type_relation  text not null
-        constraint relations_type_relation_check
-            check (type_relation = ANY
-                   (ARRAY ['utilise'::text, 'implication'::text, 'equivalence'::text, 'reciproque'::text])),
-    date_relation  timestamp,
-    description    text
-);
-
-
-
-create index idx_relations_cible
-    on relations (concept_cible);
-
-create index idx_relations_source
-    on relations (concept_source);
 
 create table users
 (

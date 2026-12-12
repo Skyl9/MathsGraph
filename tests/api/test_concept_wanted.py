@@ -2,7 +2,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Concept, Category
-from app.services.embedding_service import embedding_service
 
 
 @pytest.mark.asyncio
@@ -23,13 +22,11 @@ async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_sessi
     await db_session.flush()
 
     # Créer un concept "wanted" (pas de démonstration, pas de sources)
-    embedding = embedding_service.get_embedding("Concept test voulu")
     wanted_concept = Concept(
         nom="Concept test voulu",
         enonce="Ceci est un test",
         demonstration=None,
         categorie_id=cat.id,
-        embedding=embedding,
     )
     db_session.add(wanted_concept)
     await db_session.flush()
