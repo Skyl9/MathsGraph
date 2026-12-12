@@ -112,10 +112,24 @@ class LayoutService:
             # 6. CALCUL DU LAYOUT CHRONOLOGIQUE (Timeline)
             # ==========================================
             # Axe temporel sur Z
-            years_with_data = []
-            for c in concepts:
-                if c.mathematicien and c.mathematicien.date_naissance:
-                    years_with_data.append(c.mathematicien.date_naissance.year)
+            def _concept_year(concept_obj: object) -> int | None:
+                origin_yr = getattr(concept_obj, "origin_year", None)
+                if origin_yr is not None:
+                    return int(origin_yr)
+                links = sorted(
+                    getattr(concept_obj, "mathematicien_links", []),
+                    key=lambda link: (link.display_order, link.mathematicien_id),
+                )
+                primary = next((link.mathematicien for link in links if link.mathematicien), None)
+                if not primary:
+                    return None
+                if primary.birth_year is not None:
+                    return int(primary.birth_year)
+                if primary.date_naissance:
+                    return int(primary.date_naissance.year)
+                return None
+
+            years_with_data = [yr for c in concepts if (yr := _concept_year(c)) is not None]
 
             min_year = min(years_with_data) if years_with_data else 1500
             max_year = max(years_with_data) if years_with_data else 2000
@@ -124,11 +138,9 @@ class LayoutService:
             # Grouper par décennie pour tasser les concepts proches sur le même Z
             time_groups = {}
             for c in concepts:
-                year = (
-                    c.mathematicien.date_naissance.year
-                    if (c.mathematicien and c.mathematicien.date_naissance)
-                    else default_year
-                )
+                year = _concept_year(c)
+                if year is None:
+                    year = default_year
                 decade = (year // 10) * 10
                 time_groups.setdefault(decade, []).append(c.id)
 

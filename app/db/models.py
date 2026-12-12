@@ -79,6 +79,9 @@ class Mathematicien(Base):
     nom: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     date_naissance: Mapped[Optional[date]] = mapped_column(Date)
     date_deces: Mapped[Optional[date]] = mapped_column(Date)
+    birth_year: Mapped[Optional[int]] = mapped_column(Integer)
+    death_year: Mapped[Optional[int]] = mapped_column(Integer)
+    year_precision: Mapped[str] = mapped_column(String(20), nullable=False, server_default="exact")
     biographie: Mapped[Optional[str]] = mapped_column(Text)
     nationalite: Mapped[Optional[str]] = mapped_column(Text)
     domaine: Mapped[Optional[str]] = mapped_column(Text)
@@ -87,10 +90,19 @@ class Mathematicien(Base):
     epoque: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relations
-    concepts: Mapped[List["Concept"]] = relationship("Concept", back_populates="mathematicien")
+    concept_links: Mapped[List["ConceptMathematicien"]] = relationship(
+        "ConceptMathematicien", back_populates="mathematicien", cascade="all, delete-orphan"
+    )
+    concepts: Mapped[List["Concept"]] = relationship("Concept", secondary="concept_mathematiciens", viewonly=True)
     user_favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="mathematicien")
 
-    __table_args__ = (Index("idx_mathematiciens_domaine", "domaine"),)
+    __table_args__ = (
+        CheckConstraint(
+            "year_precision IN ('exact', 'circa', 'century', 'unknown')",
+            name="chk_mathematiciens_year_precision",
+        ),
+        Index("idx_mathematiciens_domaine", "domaine"),
+    )
 
 
 class Source(Base):
@@ -131,11 +143,30 @@ class Type(Base):
     __tablename__ = "type"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    type: Mapped[str] = mapped_column(Text, nullable=False)
+    type: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    requires_proof: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
 
     # Relations
     concepts: Mapped[List["Concept"]] = relationship("Concept", back_populates="type")
     user_favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="type")
+
+
+class ConceptMathematicien(Base):
+    __tablename__ = "concept_mathematiciens"
+
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True)
+    mathematicien_id: Mapped[int] = mapped_column(ForeignKey("mathematiciens.id", ondelete="CASCADE"), primary_key=True)
+    attribution_role: Mapped[str] = mapped_column(String(30), primary_key=True, server_default="auteur")
+    display_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+    # Relations
+    concept: Mapped["Concept"] = relationship("Concept", back_populates="mathematicien_links")
+    mathematicien: Mapped["Mathematicien"] = relationship("Mathematicien", back_populates="concept_links")
+
+    __table_args__ = (
+        Index("idx_concept_mathematiciens_mathematicien_id", "mathematicien_id"),
+        Index("idx_concept_mathematiciens_concept_order", "concept_id", "display_order"),
+    )
 
 
 class Concept(Base):
@@ -149,12 +180,20 @@ class Concept(Base):
     date_modification: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
-    mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id", ondelete="SET NULL"))
     categorie_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
     type_id: Mapped[int] = mapped_column(ForeignKey("type.id", ondelete="RESTRICT"), server_default="1")
+    origin_year: Mapped[Optional[int]] = mapped_column(Integer)
+    year_precision: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
+    summary_intuitive: Mapped[Optional[str]] = mapped_column(Text)
+    historical_context: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relations
-    mathematicien: Mapped[Optional["Mathematicien"]] = relationship("Mathematicien", back_populates="concepts")
+    mathematicien_links: Mapped[List["ConceptMathematicien"]] = relationship(
+        "ConceptMathematicien",
+        back_populates="concept",
+        cascade="all, delete-orphan",
+        order_by="ConceptMathematicien.display_order",
+    )
     category: Mapped[Optional["Category"]] = relationship("Category", back_populates="concepts")
     type: Mapped["Type"] = relationship("Type", back_populates="concepts")
     aliases: Mapped[List["Alias"]] = relationship("Alias", back_populates="concept", cascade="all, delete-orphan")
@@ -198,8 +237,11 @@ class Concept(Base):
     )
 
     __table_args__ = (
+        CheckConstraint(
+            "year_precision IN ('exact', 'circa', 'century', 'unknown')",
+            name="chk_concepts_year_precision",
+        ),
         Index("idx_concepts_date_modification", "date_modification"),
-        Index("idx_concepts_mathematicien_id", "mathematicien_id"),
         Index("idx_concepts_categorie_id", "categorie_id"),
         Index("idx_concepts_type_id", "type_id"),
         Index(

@@ -7,3 +7,10 @@ class VueLayout(str, Enum):
     arbre = "arbre"
     timeline = "timeline"
     domaines = "domaines"
+
+
+class YearPrecision(str, Enum):
+    exact = "exact"
+    circa = "circa"
+    century = "century"
+    unknown = "unknown"

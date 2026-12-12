@@ -25,11 +25,23 @@ class MathematicienService:
         if not math:
             raise NotFoundException(f"Mathematicien with ID {id_mathematicien} not found")
 
+        birth_year = (
+            math.birth_year
+            if math.birth_year is not None
+            else (math.date_naissance.year if math.date_naissance else None)
+        )
+        death_year = (
+            math.death_year if math.death_year is not None else (math.date_deces.year if math.date_deces else None)
+        )
+
         return {
             "id": math.id,
             "nom": math.nom,
             "date_naissance": math.date_naissance,
             "date_deces": math.date_deces,
+            "birth_year": birth_year,
+            "death_year": death_year,
+            "year_precision": math.year_precision,
             "biographie": math.biographie,
             "nationalite": math.nationalite,
             "domaine": math.domaine,
@@ -49,6 +61,9 @@ class MathematicienService:
             "nom",
             "date_naissance",
             "date_deces",
+            "birth_year",
+            "death_year",
+            "year_precision",
             "biographie",
             "nationalite",
             "domaine",
@@ -64,7 +79,11 @@ class MathematicienService:
         if not math:
             raise NotFoundException(f"Mathematicien with ID {mathematicien_id} not found")
 
-        setattr(math, field, payload_dict["value"])
+        value = payload_dict["value"]
+        if field in {"birth_year", "death_year"}:
+            value = None if value in (None, "") else int(value)
+
+        setattr(math, field, value)
         await self.repo.flush()
 
         try:
@@ -108,6 +127,13 @@ class MathematicienService:
                 "nom": r.nom,
                 "date_naissance": r.date_naissance.isoformat() if r.date_naissance else None,
                 "date_deces": r.date_deces.isoformat() if r.date_deces else None,
+                "birth_year": r.birth_year
+                if r.birth_year is not None
+                else (r.date_naissance.year if r.date_naissance else None),
+                "death_year": r.death_year
+                if r.death_year is not None
+                else (r.date_deces.year if r.date_deces else None),
+                "year_precision": r.year_precision,
                 "biographie": r.biographie[:200] + "..." if r.biographie and len(r.biographie) > 200 else r.biographie,
                 "epoque": r.epoque,
             }

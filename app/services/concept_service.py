@@ -9,7 +9,16 @@ from uuid import UUID as PyUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException, ConflictException
-from app.db.models import Concept, Relation, Alias, ForeignName, ConceptVersion, Changeset, Source
+from app.db.models import (
+    Concept,
+    ConceptMathematicien,
+    Relation,
+    Alias,
+    ForeignName,
+    ConceptVersion,
+    Changeset,
+    Source,
+)
 from app.schemas import UpdateConceptDict
 from app.schemas.concept import ConceptName, RollbackConcept, ConceptCreate
 from app.schemas.history import History
@@ -112,6 +121,29 @@ class ConceptService:
 
         tags = await TagsService(self.db).get_tags_name_and_id_by_concept_id(concept_id, False)
 
+        sorted_links = sorted(
+            concept_obj.mathematicien_links,
+            key=lambda link: (link.display_order, link.mathematicien_id),
+        )
+        mathematiciens_list = [
+            {
+                "id": link.mathematicien_id,
+                "mathematicien": link.mathematicien.nom,
+                "attribution_role": link.attribution_role,
+                "display_order": link.display_order,
+            }
+            for link in sorted_links
+            if link.mathematicien is not None
+        ]
+        primary_mathematicien = (
+            {
+                "id": mathematiciens_list[0]["id"],
+                "mathematicien": mathematiciens_list[0]["mathematicien"],
+            }
+            if mathematiciens_list
+            else None
+        )
+
         return {
             "id": concept_obj.id,
             "nom": concept_obj.nom,
@@ -120,9 +152,12 @@ class ConceptService:
             "demonstration": concept_obj.demonstration,
             "verification": concept_obj.verification,
             "date_modification": concept_obj.date_modification,
-            "mathematicien": {"id": concept_obj.mathematicien_id, "mathematicien": concept_obj.mathematicien.nom}
-            if concept_obj.mathematicien
-            else None,
+            "origin_year": concept_obj.origin_year,
+            "year_precision": concept_obj.year_precision,
+            "summary_intuitive": concept_obj.summary_intuitive,
+            "historical_context": concept_obj.historical_context,
+            "mathematicien": primary_mathematicien,
+            "mathematiciens": mathematiciens_list,
             "categorie": {"id": concept_obj.categorie_id, "category": concept_obj.category.nom}
             if concept_obj.category
             else None,
@@ -401,7 +436,16 @@ class ConceptService:
 
     async def _apply_field_change(self, concept: Concept, field_name: str, new_value_raw: Any) -> tuple[Any, Any]:
         """Applique la modification d'un champ sur le concept sans commiter."""
-        if field_name in ["nom", "enonce", "demonstration", "verification"]:
+        if field_name in [
+            "nom",
+            "enonce",
+            "demonstration",
+            "verification",
+            "origin_year",
+            "year_precision",
+            "summary_intuitive",
+            "historical_context",
+        ]:
             old_value = getattr(concept, field_name)
             setattr(concept, field_name, new_value_raw)
             return old_value, new_value_raw
@@ -412,6 +456,8 @@ class ConceptService:
             return await self._update_category(concept, new_value_raw)
         if field_name == "mathematicien":
             return await self._update_mathematicien(concept, new_value_raw)
+        if field_name == "mathematiciens":
+            return await self._update_mathematiciens(concept.id, new_value_raw)
         if field_name == "relations":
             return await self._update_relations(concept.id, new_value_raw)
         if field_name == "sources":
@@ -538,11 +584,81 @@ class ConceptService:
         concept.categorie_id = new_id
         return old_value, new_id
 
-    async def _update_mathematicien(self, concept: Concept, new_value_raw: str) -> tuple[Any, Any]:
-        old_value = concept.mathematicien_id
-        new_id = await self.repo.get_mathematicien_id_by_name(new_value_raw)
-        concept.mathematicien_id = new_id
+    async def _update_mathematicien(self, concept: Concept, new_value_raw: str | None) -> tuple[Any, Any]:
+        current_links = await self.repo.get_concept_mathematiciens(concept.id)
+        old_value = current_links[0].mathematicien_id if current_links else None
+        new_id = await self.repo.get_mathematicien_id_by_name(new_value_raw) if new_value_raw else None
+
+        await self.repo.delete_concept_mathematiciens(concept.id)
+        if new_id is not None:
+            await self.repo.add(
+                ConceptMathematicien(
+                    concept_id=concept.id,
+                    mathematicien_id=new_id,
+                    attribution_role="auteur",
+                    display_order=0,
+                )
+            )
         return old_value, new_id
+
+    async def _update_mathematiciens(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
+        current_links = await self.repo.get_concept_mathematiciens(concept_id)
+        old_value_list = [
+            {
+                "mathematicien_id": link.mathematicien_id,
+                "attribution_role": link.attribution_role,
+                "display_order": link.display_order,
+            }
+            for link in current_links
+        ]
+
+        await self.repo.delete_concept_mathematiciens(concept_id)
+
+        new_value_list = []
+        seen_keys: set[tuple[int, str]] = set()
+        for idx, item in enumerate(new_value_raw):
+            if isinstance(item, dict):
+                math_id = item.get("mathematicien_id") or item.get("id")
+                if math_id is None and item.get("mathematicien"):
+                    math_id = await self.repo.get_mathematicien_id_by_name(item["mathematicien"])
+                role = str(item.get("attribution_role") or "auteur")
+                order = int(item.get("display_order", idx))
+            elif isinstance(item, int):
+                math_id = item
+                role = "auteur"
+                order = idx
+            elif isinstance(item, str):
+                math_id = await self.repo.get_mathematicien_id_by_name(item)
+                role = "auteur"
+                order = idx
+            else:
+                continue
+
+            if math_id is None:
+                raise NotFoundException(detail="Mathématicien introuvable")
+            math_id_int = int(math_id)
+            key = (math_id_int, role)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+
+            await self.repo.add(
+                ConceptMathematicien(
+                    concept_id=concept_id,
+                    mathematicien_id=math_id_int,
+                    attribution_role=role,
+                    display_order=order,
+                )
+            )
+            new_value_list.append(
+                {
+                    "mathematicien_id": math_id_int,
+                    "attribution_role": role,
+                    "display_order": order,
+                }
+            )
+
+        return json.dumps(old_value_list), json.dumps(new_value_list)
 
     async def _update_relations(self, concept_id: int, new_value_raw: list) -> tuple[Any, Any]:
         current_rels = await self.repo.get_concept_relations(concept_id)
@@ -712,18 +828,52 @@ class ConceptService:
         if not type_id:
             type_id = await self.repo.get_type_id_by_name("théorème")
 
+        year_precision_val = data_dict.get("year_precision")
+        if year_precision_val is not None and hasattr(year_precision_val, "value"):
+            year_precision_val = year_precision_val.value
+
         new_concept = Concept(
             nom=data_dict["nom"],
             enonce=data_dict["enonce"],
             demonstration=data_dict.get("demonstration"),
             type_id=type_id,
             categorie_id=data_dict.get("categorie_id"),
-            mathematicien_id=data_dict.get("mathematicien_id"),
+            origin_year=data_dict.get("origin_year"),
+            year_precision=year_precision_val or "unknown",
+            summary_intuitive=data_dict.get("summary_intuitive"),
+            historical_context=data_dict.get("historical_context"),
             verification=False,
         )
 
         await self.repo.add(new_concept)
         await self.repo.flush()  # Pour récupérer l'ID généré
+
+        mathematiciens_input = data_dict.get("mathematiciens")
+        if mathematiciens_input:
+            seen_keys: set[tuple[int, str]] = set()
+            for idx, m_item in enumerate(mathematiciens_input):
+                m_id = int(m_item["mathematicien_id"])
+                role = str(m_item.get("attribution_role") or "auteur")
+                order = int(m_item.get("display_order", idx))
+                if (m_id, role) not in seen_keys:
+                    seen_keys.add((m_id, role))
+                    await self.repo.add(
+                        ConceptMathematicien(
+                            concept_id=new_concept.id,
+                            mathematicien_id=m_id,
+                            attribution_role=role,
+                            display_order=order,
+                        )
+                    )
+        elif data_dict.get("mathematicien_id") is not None:
+            await self.repo.add(
+                ConceptMathematicien(
+                    concept_id=new_concept.id,
+                    mathematicien_id=int(data_dict["mathematicien_id"]),
+                    attribution_role="auteur",
+                    display_order=0,
+                )
+            )
 
         # Historisation de la création
         await self.add_concept_version(
@@ -749,7 +899,8 @@ class ConceptService:
         result = []
         for c in concepts:
             missing = []
-            if not c.demonstration or c.demonstration == "<p><br></p>":
+            requires_proof = c.type.requires_proof if c.type else True
+            if requires_proof and (not c.demonstration or c.demonstration == "<p><br></p>"):
                 missing.append("demonstration")
             if not c.sources:
                 missing.append("sources")

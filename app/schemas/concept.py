@@ -5,6 +5,8 @@ from datetime import datetime
 
 from typing import TYPE_CHECKING
 
+from .enums import YearPrecision
+
 if TYPE_CHECKING:
     from relation import RelationResponse
     from source import SourceResponse
@@ -31,6 +33,24 @@ class ConceptBase(BaseModel):
     type: Optional[str] = Field(
         default=None, description="Le type du concept (ex: théorème, lemme, conjecture).", examples=["Théorème"]
     )
+    origin_year: Optional[int] = Field(
+        default=None,
+        description="Année d'origine historique signée (négative pour av. J.-C., ex: -300).",
+        examples=[-300],
+    )
+    year_precision: Optional[YearPrecision] = Field(
+        default=YearPrecision.unknown,
+        description="Précision de l'année d'origine (exact, circa, century, unknown).",
+        examples=["circa"],
+    )
+    summary_intuitive: Optional[str] = Field(
+        default=None,
+        description="Résumé intuitif et vulgarisé du concept.",
+    )
+    historical_context: Optional[str] = Field(
+        default=None,
+        description="Contexte historique de la découverte ou formalisation du concept.",
+    )
 
 
 class RollbackConcept(BaseModel):
@@ -39,9 +59,20 @@ class RollbackConcept(BaseModel):
     username: str = Field(description="Le nom de l'utilisateur ayant demandé le rollback.", examples=["admin"])
 
 
+class ConceptMathematicienInput(BaseModel):
+    mathematicien_id: int = Field(description="L'identifiant du mathématicien.", examples=[1])
+    attribution_role: str = Field(
+        default="auteur", description="Rôle d'attribution (ex: auteur, co-auteur, formalisateur).", examples=["auteur"]
+    )
+    display_order: int = Field(default=0, description="Ordre d'affichage (0 pour le principal).", examples=[0])
+
+
 class ConceptCreate(ConceptBase):
     mathematicien_id: Optional[int] = Field(
-        default=None, description="L'identifiant du mathématicien associé au concept.", examples=[1]
+        default=None, description="L'identifiant du mathématicien principal associé au concept.", examples=[1]
+    )
+    mathematiciens: Optional[List[ConceptMathematicienInput]] = Field(
+        default=None, description="Liste des mathématiciens associés avec leurs rôles et ordre."
     )
     categorie_id: Optional[int] = Field(
         default=None, description="L'identifiant de la catégorie du concept.", examples=[5]
@@ -51,6 +82,13 @@ class ConceptCreate(ConceptBase):
 class Mathematicien(BaseModel):
     id: int = Field(description="L'identifiant unique du mathématicien.", examples=[1])
     mathematicien: str = Field(description="Le nom complet du mathématicien.", examples=["Pythagore de Samos"])
+
+
+class ConceptMathematicienItem(BaseModel):
+    id: int = Field(description="L'identifiant unique du mathématicien.", examples=[1])
+    mathematicien: str = Field(description="Le nom complet du mathématicien.", examples=["Pythagore de Samos"])
+    attribution_role: str = Field(default="auteur", description="Le rôle du mathématicien.", examples=["auteur"])
+    display_order: int = Field(default=0, description="Ordre d'affichage.", examples=[0])
 
 
 class Categorie(BaseModel):
@@ -66,7 +104,10 @@ class ConceptName(BaseModel):
 class ConceptResponse(ConceptBase):
     id: int = Field(description="L'identifiant unique du concept.", examples=[42])
     mathematicien: Optional[Mathematicien] = Field(
-        default=None, description="Les informations du mathématicien associé."
+        default=None, description="Les informations du mathématicien principal (display_order = 0)."
+    )
+    mathematiciens: List[ConceptMathematicienItem] = Field(
+        default_factory=list, description="Liste ordonnée des mathématiciens associés au concept."
     )
     categorie: Optional[Categorie] = Field(default=None, description="La catégorie du concept.")
     sources: Optional[List["SourceResponse"]] = Field(default=[], description="Les sources associées au concept.")

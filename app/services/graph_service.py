@@ -34,14 +34,24 @@ class GraphService:
                 )
 
             # Calcul de l'année et de l'époque
-            annee = None
+            annee = concept.origin_year
             epoque = None
-            if concept.mathematicien:
-                epoque = concept.mathematicien.epoque
-                if concept.mathematicien.date_deces:
-                    annee = concept.mathematicien.date_deces.year
-                elif concept.mathematicien.date_naissance:
-                    annee = concept.mathematicien.date_naissance.year + 40
+            sorted_links = sorted(
+                concept.mathematicien_links,
+                key=lambda link: (link.display_order, link.mathematicien_id),
+            )
+            primary_math = next((link.mathematicien for link in sorted_links if link.mathematicien), None)
+            if primary_math:
+                epoque = primary_math.epoque
+                if annee is None:
+                    if primary_math.death_year is not None:
+                        annee = primary_math.death_year
+                    elif primary_math.birth_year is not None:
+                        annee = primary_math.birth_year + 40
+                    elif primary_math.date_deces:
+                        annee = primary_math.date_deces.year
+                    elif primary_math.date_naissance:
+                        annee = primary_math.date_naissance.year + 40
 
             # Extraction du nœud au format attendu
             nodes.append(

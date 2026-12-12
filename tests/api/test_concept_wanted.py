@@ -1,7 +1,7 @@
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.models import Concept, Category
+from app.db.models import Concept, Category, Type, Source
 
 
 @pytest.mark.asyncio
@@ -43,3 +43,38 @@ async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_sessi
     assert test_concept["categorie"] == "Topologie"
     assert "demonstration" in test_concept["missing_fields"]
     assert "sources" in test_concept["missing_fields"]
+
+
+@pytest.mark.asyncio
+async def test_get_wanted_concepts_axiom_requires_proof_false(async_client: AsyncClient, db_session: AsyncSession):
+    """Un axiome (requires_proof=False) sans démonstration n'est pas signalé pour démonstration manquante."""
+    axiom_type = Type(type="axiome_test_wanted", requires_proof=False)
+    src = Source(titre="Éléments", auteur="Euclide", annee=-300, type="livre")
+    db_session.add_all([axiom_type, src])
+    await db_session.flush()
+
+    axiom_with_source = Concept(
+        nom="Axiome avec source",
+        enonce="Par deux points passe une droite.",
+        demonstration=None,
+        type_id=axiom_type.id,
+    )
+    axiom_with_source.sources.append(src)
+
+    axiom_without_source = Concept(
+        nom="Axiome sans source",
+        enonce="Un autre axiome.",
+        demonstration=None,
+        type_id=axiom_type.id,
+    )
+    db_session.add_all([axiom_with_source, axiom_without_source])
+    await db_session.flush()
+
+    response = await async_client.get("/concepts/wanted")
+    assert response.status_code == 200
+    items = response.json()["data"]
+
+    assert not any(c["nom"] == "Axiome avec source" for c in items)
+    missing_source_item = next((c for c in items if c["nom"] == "Axiome sans source"), None)
+    assert missing_source_item is not None
+    assert missing_source_item["missing_fields"] == ["sources"]

@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, literal, union_all, func, or_
-from app.db.models import Concept, Mathematicien, Category
+from app.db.models import Concept, ConceptMathematicien, Mathematicien, Category
 from app.schemas.search import SearchFilters
 
 
@@ -46,7 +46,9 @@ class SearchRepository:
         if filters.type_id:
             conditions.append(Concept.type_id == filters.type_id)
         if filters.mathematicien_id:
-            conditions.append(Concept.mathematicien_id == filters.mathematicien_id)
+            conditions.append(
+                Concept.mathematicien_links.any(ConceptMathematicien.mathematicien_id == filters.mathematicien_id)
+            )
         if filters.date_start:
             conditions.append(Concept.date_modification >= filters.date_start)
         if filters.date_end:

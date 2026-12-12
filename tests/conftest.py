@@ -291,8 +291,8 @@ async def setup_full_test_concept(
     result = await db_session.execute(
         text(
             """
-             INSERT INTO concepts (nom, enonce, demonstration, verification, type_id, categorie_id, mathematicien_id)
-             VALUES (:nom, :enonce, :demo, :verif, :type_id, :cat_id, :math_id)
+             INSERT INTO concepts (nom, enonce, demonstration, verification, type_id, categorie_id)
+             VALUES (:nom, :enonce, :demo, :verif, :type_id, :cat_id)
              RETURNING *
              """
         ),
@@ -303,11 +303,20 @@ async def setup_full_test_concept(
             "verif": True,
             "type_id": setup_test_type["id"],
             "cat_id": setup_test_categorie["id"],
-            "math_id": setup_test_mathematicien["id"],
         },
     )
     concept = dict(result.mappings().first())
     concept_id = concept["id"]
+
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO concept_mathematiciens (concept_id, mathematicien_id, attribution_role, display_order)
+            VALUES (:cid, :mid, 'auteur', 0)
+            """
+        ),
+        {"cid": concept_id, "mid": setup_test_mathematicien["id"]},
+    )
 
     # Add aliases
     await db_session.execute(

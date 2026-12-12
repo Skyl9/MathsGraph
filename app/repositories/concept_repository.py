@@ -1,8 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, delete, insert, or_
+from sqlalchemy import select, func, desc, delete, insert, or_, and_
 from sqlalchemy.orm import selectinload, joinedload
 from app.db.models import (
     Concept,
+    ConceptMathematicien,
     ConceptVersion,
     Relation,
     Alias,
@@ -26,7 +27,7 @@ class ConceptRepository:
             .where(Concept.id == concept_id)
             .options(
                 joinedload(Concept.type),
-                joinedload(Concept.mathematicien),
+                selectinload(Concept.mathematicien_links).joinedload(ConceptMathematicien.mathematicien),
                 joinedload(Concept.category),
                 selectinload(Concept.aliases),
                 selectinload(Concept.sources),
@@ -208,15 +209,34 @@ class ConceptRepository:
     async def rollback(self):
         await self.db.rollback()
 
+    async def get_concept_mathematiciens(self, concept_id: int):
+        query = (
+            select(ConceptMathematicien)
+            .options(joinedload(ConceptMathematicien.mathematicien))
+            .where(ConceptMathematicien.concept_id == concept_id)
+            .order_by(ConceptMathematicien.display_order.asc())
+        )
+        res = await self.db.execute(query)
+        return res.scalars().all()
+
+    async def delete_concept_mathematiciens(self, concept_id: int):
+        await self.db.execute(delete(ConceptMathematicien).where(ConceptMathematicien.concept_id == concept_id))
+
     async def get_wanted_concepts(self):
         query = (
             select(Concept)
-            .options(joinedload(Concept.category), selectinload(Concept.sources))
+            .join(Concept.type)
+            .options(joinedload(Concept.type), joinedload(Concept.category), selectinload(Concept.sources))
             .where(
                 or_(
-                    Concept.demonstration.is_(None),
-                    Concept.demonstration == "",
-                    Concept.demonstration == "<p><br></p>",
+                    and_(
+                        Type.requires_proof.is_(True),
+                        or_(
+                            Concept.demonstration.is_(None),
+                            Concept.demonstration == "",
+                            Concept.demonstration == "<p><br></p>",
+                        ),
+                    ),
                     ~Concept.sources.any(),
                 )
             )

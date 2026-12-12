@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from sqlalchemy.orm import joinedload
-from app.db.models import Concept, Relation, Position
+from sqlalchemy.orm import selectinload
+from app.db.models import Concept, ConceptMathematicien, Relation, Position
 from app.schemas.enums import VueLayout
 
 
@@ -10,7 +10,11 @@ class LayoutRepository:
         self.db = db
 
     async def get_all_concepts_with_mathematicien(self):
-        query = select(Concept).options(joinedload(Concept.mathematicien)).order_by(Concept.id)
+        query = (
+            select(Concept)
+            .options(selectinload(Concept.mathematicien_links).joinedload(ConceptMathematicien.mathematicien))
+            .order_by(Concept.id)
+        )
         result = await self.db.execute(query)
         return list(result.scalars().all())
 

@@ -4,6 +4,7 @@ from typing import Optional, List, Any
 from pydantic import BaseModel, Field
 
 from .base import TimestampModel
+from .enums import YearPrecision
 
 
 class MathematicienBase(BaseModel):
@@ -15,6 +16,21 @@ class MathematicienBase(BaseModel):
     )
     date_naissance: Optional[date] = Field(default=None, description="La date de naissance.", examples=["1643-01-04"])
     date_deces: Optional[date] = Field(default=None, description="La date de décès.", examples=["1727-03-31"])
+    birth_year: Optional[int] = Field(
+        default=None,
+        description="L'année de naissance signée (négative pour av. J.-C., ex: -300).",
+        examples=[-300],
+    )
+    death_year: Optional[int] = Field(
+        default=None,
+        description="L'année de décès signée (négative pour av. J.-C., ex: -212).",
+        examples=[-212],
+    )
+    year_precision: Optional[YearPrecision] = Field(
+        default=YearPrecision.exact,
+        description="Précision des années (exact, circa, century, unknown).",
+        examples=["circa"],
+    )
     nationalite: Optional[str] = Field(
         default=None, description="La nationalité du mathématicien.", examples=["Anglais"]
     )

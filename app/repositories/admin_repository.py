@@ -94,7 +94,7 @@ class AdminRepository:
     async def get_recent_activity_concepts(self, limit: int):
         query_concepts = (
             select(Concept)
-            .options(joinedload(Concept.type), joinedload(Concept.category), joinedload(Concept.mathematicien))
+            .options(joinedload(Concept.type), joinedload(Concept.category))
             .order_by(desc(Concept.date_modification))
             .limit(limit)
         )

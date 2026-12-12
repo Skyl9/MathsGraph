@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload, joinedload
-from app.db.models import Concept
+from app.db.models import Concept, ConceptMathematicien
 
 
 class GraphRepository:
@@ -14,7 +14,7 @@ class GraphRepository:
             .options(
                 joinedload(Concept.type),
                 joinedload(Concept.category),
-                joinedload(Concept.mathematicien),
+                selectinload(Concept.mathematicien_links).joinedload(ConceptMathematicien.mathematicien),
                 selectinload(Concept.positions),
                 selectinload(Concept.outgoing_relations),
             )
