@@ -162,14 +162,15 @@ async def setup_test_user(db_session: AsyncSession):
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_type(db_session: AsyncSession):
     result = await db_session.execute(
-        text("INSERT INTO type (type) VALUES (:type_val) RETURNING *"), {"type_val": "Type 1"}
+        text("INSERT INTO concept_types (name) VALUES (:type_val) RETURNING *"), {"type_val": "Type 1"}
     )
 
     await db_session.commit()
 
-    type_row = result.mappings().first()
+    type_row = dict(result.mappings().first())
+    type_row["type"] = type_row["name"]
 
-    yield dict(type_row)
+    yield type_row
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -292,7 +293,7 @@ async def setup_full_test_concept(
     result = await db_session.execute(
         text(
             """
-             INSERT INTO concepts (nom, enonce, demonstration, verification, type_id, categorie_id)
+             INSERT INTO concepts (nom, enonce, demonstration, verification, type_id, category_id)
              VALUES (:nom, :enonce, :demo, :verif, :type_id, :cat_id)
              RETURNING *
              """
@@ -337,8 +338,11 @@ async def setup_full_test_concept(
 
     # Add a foreign name
     await db_session.execute(
-        text('INSERT INTO foreign_name (concept_id, "Nom_étranger", langue) VALUES (:cid, :nom_etranger, :langue)'),
-        {"cid": concept_id, "nom_etranger": "Complete Foreign Name", "langue": "en"},
+        text(
+            "INSERT INTO foreign_names (concept_id, translated_name, language_code) "
+            "VALUES (:cid, :translated_name, :language_code)"
+        ),
+        {"cid": concept_id, "translated_name": "Complete Foreign Name", "language_code": "en"},
     )
 
     # Add a related concept for relations
@@ -374,11 +378,11 @@ async def setup_full_test_concept(
         "concept": concept,
         "aliases": ["Full Alias A", "Full Alias B"],
         "source": setup_test_source_full,
-        "foreign_name": {"Nom_étranger": "Complete Foreign Name", "langue": "en"},
+        "foreign_name": {"translated_name": "Complete Foreign Name", "language_code": "en"},
         "related_concept_id": related_concept_id,
         "user_id": setup_test_user["id"],
         "username": setup_test_user["username"],
-        "type": setup_test_type["type"],
+        "type": setup_test_type["name"],
         "mathematicien": setup_test_mathematicien["nom"],
         "categorie": setup_test_categorie["nom"],
     }
@@ -404,12 +408,14 @@ async def setup_two_concepts(db_session: AsyncSession):
     concept2_name = "Concept Cible Test"
 
     # Check if type exists
-    res_type = await db_session.execute(text("SELECT id FROM type WHERE type = :type"), {"type": "Type de Test"})
+    res_type = await db_session.execute(
+        text("SELECT id FROM concept_types WHERE name = :type"), {"type": "Type de Test"}
+    )
     type_row = res_type.mappings().first()
 
     if not type_row:
         res_new_type = await db_session.execute(
-            text("INSERT INTO type (type) VALUES (:type) RETURNING *"), {"type": "Type de Test"}
+            text("INSERT INTO concept_types (name) VALUES (:type) RETURNING *"), {"type": "Type de Test"}
         )
         type_row = res_new_type.mappings().first()
 

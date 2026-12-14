@@ -67,3 +67,34 @@ async def test_mark_all_as_read(db_session: AsyncSession, setup_test_user):
 
     unread = await service.get_unread_notifications(user_id)
     assert len(unread) == 0
+
+
+@pytest.mark.asyncio
+async def test_notification_structured_fields_and_check_constraint(
+    db_session: AsyncSession, setup_test_user, setup_test_concept
+):
+    from sqlalchemy.exc import IntegrityError
+
+    user_id = setup_test_user["id"]
+    concept_id = setup_test_concept["id"]
+    service = NotificationService(db_session)
+
+    notif = await service.create_notification(
+        user_id=user_id,
+        message="Preuve vérifiée",
+        concept_id=concept_id,
+        event_type="formalization_verified",
+        actor_id=user_id,
+        metadata={"lean_toolchain": "v4.12.0"},
+    )
+    assert notif.event_type == "formalization_verified"
+    assert notif.actor_id == user_id
+    assert notif.event_metadata == {"lean_toolchain": "v4.12.0"}
+
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            await service.create_notification(
+                user_id=user_id,
+                message="Invalid event",
+                event_type="invalid_event_type",
+            )

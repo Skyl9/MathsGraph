@@ -105,15 +105,20 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                     )
                     assert triggers == [expected_tg]
 
-                # Vérifier la présence des 13 index FK + index BDD-3 et la suppression des 2 index inutiles
+                # Vérifier la présence des 13 index FK + index BDD-3..8 et la suppression des 2 index inutiles
                 expected_indexes = {
                     "idx_aliases_concept_id",
-                    "idx_foreign_name_concept_langue",
+                    "idx_foreign_names_language_code",
+                    "idx_foreign_names_concept_language",
+                    "idx_concepts_category_id",
                     "idx_concept_drafts_user_id",
                     "idx_concept_drafts_concept_id",
                     "idx_concept_tags_tag_id",
                     "idx_concepts_sources_source_id",
                     "idx_notifications_concept_id",
+                    "idx_notifications_actor_id",
+                    "idx_notifications_user_unread",
+                    "idx_comments_resolved_by",
                     "idx_categories_parent_id",
                     "idx_user_contributions_concept_id",
                     "idx_user_favorites_concept_id",
@@ -167,6 +172,88 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                 assert "changesets" in existing_tables
                 assert "concept_formalizations" in existing_tables
                 assert "entity_versions" in existing_tables
+                assert "foreign_names" in existing_tables
+                assert "foreign_name" not in existing_tables
+                assert "concept_types" in existing_tables
+                assert "type" not in existing_tables
+
+                # Vérifier la réversibilité et la normalisation de BDD-8 (downgrade f3a9c1d2e4b5 -> seed -> upgrade head)
+                command.downgrade(alembic_cfg, "f3a9c1d2e4b5")
+                bdd8_user_id = conn.execute(
+                    text(
+                        "INSERT INTO users (id, username, email, password_hash) "
+                        "VALUES (gen_random_uuid(), 'bdd8_u', 'bdd8@example.com', 'h') RETURNING id"
+                    )
+                ).scalar_one()
+                bdd8_type_id = conn.execute(
+                    text("INSERT INTO type (type) VALUES ('théorème_bdd8') RETURNING id")
+                ).scalar_one()
+                bdd8_concept_id = conn.execute(
+                    text(
+                        "INSERT INTO concepts (nom, enonce, type_id) "
+                        "VALUES ('BDD8 Concept', 'BDD8 enonce', :tid) RETURNING id"
+                    ),
+                    {"tid": bdd8_type_id},
+                ).scalar_one()
+                conn.execute(
+                    text(
+                        'INSERT INTO foreign_name ("Nom_étranger", langue, concept_id) '
+                        "VALUES ('Pythagorean Theorem', 'en', :cid)"
+                    ),
+                    {"cid": bdd8_concept_id},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO comments (concept_id, user_id, content, field) VALUES "
+                        "(:cid, :uid, 'c1', 'categorie'), "
+                        "(:cid, :uid, 'c2', 'api_test'), "
+                        "(:cid, :uid, 'c3', 'noms_etrangers')"
+                    ),
+                    {"cid": bdd8_concept_id, "uid": bdd8_user_id},
+                )
+                conn.commit()
+
+                command.upgrade(alembic_cfg, "head")
+
+                fn_row = conn.execute(
+                    text("SELECT translated_name, language_code FROM foreign_names WHERE concept_id = :cid"),
+                    {"cid": bdd8_concept_id},
+                ).one()
+                assert fn_row == ("Pythagorean Theorem", "en")
+
+                type_name = conn.execute(
+                    text("SELECT name FROM concept_types WHERE id = :tid"),
+                    {"tid": bdd8_type_id},
+                ).scalar_one()
+                assert type_name == "théorème_bdd8"
+
+                normalized_fields = (
+                    conn.execute(
+                        text("SELECT field FROM comments WHERE concept_id = :cid ORDER BY id"),
+                        {"cid": bdd8_concept_id},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert normalized_fields == ["category", "general", "foreign_names"]
+
+                dm_type = conn.execute(
+                    text(
+                        "SELECT data_type FROM information_schema.columns "
+                        "WHERE table_schema = :schema AND table_name = 'concepts' AND column_name = 'date_modification'"
+                    ),
+                    {"schema": ALEMBIC_TEST_SCHEMA},
+                ).scalar_one()
+                assert dm_type == "timestamp with time zone"
+
+                has_date_relation = conn.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_schema = :schema AND table_name = 'relations' AND column_name = 'date_relation'"
+                    ),
+                    {"schema": ALEMBIC_TEST_SCHEMA},
+                ).scalar()
+                assert has_date_relation is None
 
                 # Vérifier la réversibilité de la migration BDD-7 (downgrade e7f4a2b8c9d1 -> upgrade head)
                 command.downgrade(alembic_cfg, "e7f4a2b8c9d1")

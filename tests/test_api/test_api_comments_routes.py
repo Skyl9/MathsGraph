@@ -54,7 +54,7 @@ async def test_post_comment_success(async_client: AsyncClient, setup_test_concep
         "content": "This is a new comment via API.",
         "username": "admin",
         "parent_id": None,
-        "field": "api_test",
+        "field": "general",
     }
     response = await async_client.post(f"/comments/{concept_id}", json=comment_data, headers=headers)
     assert response.status_code == 201
@@ -78,7 +78,7 @@ async def test_post_comment_invalid_concept_id(async_client: AsyncClient, setup_
         "content": "Comment for non-existent concept.",
         "username": "admin",
         "parent_id": None,
-        "field": "invalid_test",
+        "field": "demonstration",
     }
     response = await async_client.post(f"/comments/{invalid_concept_id}", json=comment_data, headers=headers)
     assert response.status_code == 404
@@ -97,7 +97,7 @@ async def test_post_comment_unauthorized(async_client: AsyncClient, setup_test_c
         "content": "Unauthorized comment.",
         "username": "someuser",
         "parent_id": None,
-        "field": "unauth_test",
+        "field": "enonce",
     }
     response = await async_client.post(f"/comments/{concept_id}", json=comment_data)
     assert response.status_code == 401
@@ -218,3 +218,51 @@ async def test_get_recent_comments_route_success(async_client: AsyncClient, setu
     assert data["success"] is True
     assert len(data["data"]) >= 1
     assert data["data"][0]["content"] == setup_test_comment["content"]
+
+
+@pytest.mark.asyncio
+async def test_post_comment_invalid_field_rejected(
+    async_client: AsyncClient, setup_test_concept, setup_user_token_admin
+):
+    """Vérifie que les valeurs de field hors nomenclature UI/Lean sont rejetées."""
+    headers = create_headers_token(setup_user_token_admin)
+    concept_id = setup_test_concept["id"]
+    response = await async_client.post(
+        f"/comments/{concept_id}",
+        json={"content": "Bad field", "username": "admin", "parent_id": None, "field": "unknown_field"},
+        headers=headers,
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_resolve_and_reopen_comment(async_client: AsyncClient, setup_test_comment, setup_user_token_admin):
+    """Vérifie la résolution et réouverture d'un commentaire (is_resolved, resolved_by, resolved_at)."""
+    headers = create_headers_token(setup_user_token_admin)
+    comment_id = setup_test_comment["id"]
+    concept_id = setup_test_comment["concept_id"]
+
+    res_resolve = await async_client.patch(
+        f"/comments/{comment_id}",
+        json={"is_resolved": True},
+        headers=headers,
+    )
+    assert res_resolve.status_code == 200
+
+    res_list = await async_client.get(f"/comments/{concept_id}")
+    target = next(c for c in res_list.json()["data"] if c["id"] == comment_id)
+    assert target["is_resolved"] is True
+    assert target["resolved_by"] is not None
+    assert target["resolved_at"] is not None
+
+    res_reopen = await async_client.patch(
+        f"/comments/{comment_id}",
+        json={"is_resolved": False},
+        headers=headers,
+    )
+    assert res_reopen.status_code == 200
+    res_list_2 = await async_client.get(f"/comments/{concept_id}")
+    target_2 = next(c for c in res_list_2.json()["data"] if c["id"] == comment_id)
+    assert target_2["is_resolved"] is False
+    assert target_2["resolved_by"] is None
+    assert target_2["resolved_at"] is None

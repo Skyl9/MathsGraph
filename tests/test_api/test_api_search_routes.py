@@ -49,7 +49,7 @@ async def test_advanced_search_with_filters(async_client: AsyncClient, setup_tes
         "q": setup_test_concept["nom"][:4],
         "filters": {
             "concept": True,
-            "categorie_id": setup_test_concept["categorie_id"],
+            "categorie_id": setup_test_concept["category_id"],
             "type_id": setup_test_concept["type_id"],
             "verifiedOnly": False,
         },

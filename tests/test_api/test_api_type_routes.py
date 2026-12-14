@@ -40,10 +40,10 @@ async def test_update_type(
     assert response_data["success"] is True
     assert response_data["data"] is None
 
-    result = await db_session.execute(text("SELECT type FROM type WHERE id = :id"), {"id": type_id})
+    result = await db_session.execute(text("SELECT name FROM concept_types WHERE id = :id"), {"id": type_id})
     await db_session.commit()
     db_type = result.mappings().first()
-    assert db_type["type"] == "new_type"
+    assert db_type["name"] == "new_type"
 
 
 @pytest.mark.asyncio
@@ -96,10 +96,12 @@ async def test_create_type(db_session: AsyncSession, async_client: httpx.AsyncCl
     assert response_data["success"] is True
     assert "data" in response_data
 
-    result = await db_session.execute(text("SELECT id, type FROM type WHERE type = :type"), {"type": payload["value"]})
+    result = await db_session.execute(
+        text("SELECT id, name FROM concept_types WHERE name = :type"), {"type": payload["value"]}
+    )
     await db_session.commit()
     db_type = result.mappings().first()
-    assert db_type["type"] == payload["value"]
+    assert db_type["name"] == payload["value"]
     assert db_type["id"] is not None
 
 

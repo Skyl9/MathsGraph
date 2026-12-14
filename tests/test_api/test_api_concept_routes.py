@@ -48,7 +48,9 @@ async def test_get_concept_success(async_client: AsyncClient, setup_full_test_co
     assert "noms_etrangers" in concept
     assert len(concept["noms_etrangers"]) >= 1
     assert any(
-        n["Nom_étranger"] == setup_full_test_concept["foreign_name"]["Nom_étranger"] for n in concept["noms_etrangers"]
+        n["translated_name"] == setup_full_test_concept["foreign_name"]["translated_name"]
+        and n["language_code"] == setup_full_test_concept["foreign_name"]["language_code"]
+        for n in concept["noms_etrangers"]
     )
     assert "relations" in concept
     assert len(concept["relations"]) >= 1
@@ -318,7 +320,7 @@ async def test_create_concept_success(async_client: AsyncClient, setup_user_toke
         "verification": True,
         "type": setup_test_type["type"],  # Use the type we just created instead of hardcoding "Théorème"
         "mathematicien_id": None,
-        "categorie_id": None,
+        "category_id": None,
     }
 
     response = await async_client.post("/concepts", json=payload, headers=headers)
@@ -489,3 +491,37 @@ async def test_concept_formalization_tiers_exposure_and_cascade(
         await db_session.scalar(select(ConceptFormalization).where(ConceptFormalization.concept_id == concept_id))
         is None
     )
+
+
+@pytest.mark.asyncio
+async def test_update_foreign_names_normalized_and_timestamptz(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    setup_test_concept,
+    setup_test_user,
+    setup_user_token_admin,
+):
+    """Vérifie le renommage foreign_names (translated_name, language_code) et date_modification TIMESTAMPTZ."""
+    headers = create_headers_token(setup_user_token_admin)
+    concept_id = setup_test_concept["id"]
+
+    res_patch = await async_client.patch(
+        f"/concepts/{concept_id}",
+        json={
+            "field": "noms_etrangers",
+            "value": [{"translated_name": "Pythagorean theorem", "language_code": "en"}],
+            "username": setup_test_user["username"],
+        },
+        headers=headers,
+    )
+    assert res_patch.status_code == 200
+
+    res_get = await async_client.get(f"/concepts/{concept_id}")
+    assert res_get.status_code == 200
+    data = res_get.json()["data"]
+    assert data["noms_etrangers"][0]["translated_name"] == "Pythagorean theorem"
+    assert data["noms_etrangers"][0]["language_code"] == "en"
+
+    concept_row = await db_session.get(Concept, concept_id)
+    assert concept_row is not None
+    assert concept_row.date_modification.tzinfo is not None

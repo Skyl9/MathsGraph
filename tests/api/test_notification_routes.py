@@ -15,7 +15,13 @@ async def test_get_notifications(async_client: AsyncClient, db_session: AsyncSes
     admin_user = result.scalars().first()
 
     service = NotificationService(db_session)
-    await service.create_notification(user_id=admin_user.id, message="Admin Notif")
+    await service.create_notification(
+        user_id=admin_user.id,
+        message="Admin Notif",
+        event_type="comment_added",
+        actor_id=admin_user.id,
+        metadata={"field": "demonstration"},
+    )
 
     response = await async_client.get("/notifications", headers={"Authorization": f"Bearer {token}"})
 
@@ -25,6 +31,9 @@ async def test_get_notifications(async_client: AsyncClient, db_session: AsyncSes
     assert data["error"] is None
     assert len(data["data"]) == 1
     assert data["data"][0]["message"] == "Admin Notif"
+    assert data["data"][0]["event_type"] == "comment_added"
+    assert data["data"][0]["actor_id"] == str(admin_user.id)
+    assert data["data"][0]["metadata"] == {"field": "demonstration"}
 
 
 @pytest.mark.asyncio

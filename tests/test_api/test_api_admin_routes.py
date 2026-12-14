@@ -95,7 +95,7 @@ async def test_get_concepts_admin_route(
         if concept.get("nom") == setup_test_concept["nom"]:
             found_concept = True
             # On vérifie le type via SQLAlchemy
-            query = select(Type).where(Type.type == concept.get("type"))
+            query = select(Type).where(Type.name == concept.get("type"))
             result = await db_session.execute(query)
             type_obj = result.scalars().first()
             assert type_obj is not None

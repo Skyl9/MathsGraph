@@ -26,7 +26,7 @@ async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_sessi
         nom="Concept test voulu",
         enonce="Ceci est un test",
         demonstration=None,
-        categorie_id=cat.id,
+        category_id=cat.id,
     )
     db_session.add(wanted_concept)
     await db_session.flush()
@@ -48,7 +48,7 @@ async def test_get_wanted_concepts_with_data(async_client: AsyncClient, db_sessi
 @pytest.mark.asyncio
 async def test_get_wanted_concepts_axiom_requires_proof_false(async_client: AsyncClient, db_session: AsyncSession):
     """Un axiome (requires_proof=False) sans démonstration n'est pas signalé pour démonstration manquante."""
-    axiom_type = Type(type="axiome_test_wanted", requires_proof=False)
+    axiom_type = Type(name="axiome_test_wanted", requires_proof=False)
     src = Source(titre="Éléments", auteur="Euclide", annee=-300, type="livre")
     db_session.add_all([axiom_type, src])
     await db_session.flush()
