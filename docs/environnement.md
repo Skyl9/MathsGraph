@@ -16,6 +16,8 @@ Railway construit chacun des dépôts directement depuis sa branche `master` ave
 
 Il n'y a pas de service Redis dédié dans ce projet Railway. Redis sert uniquement de cache facultatif; sans `REDIS_URL`, le cache est désactivé et les requêtes utilisent PostgreSQL. Un Redis externe pourra être ajouté plus tard en configurant `REDIS_URL`.
 
+Pour les procédures de sauvegarde/restauration PostgreSQL, la santé/observabilité des services et les déploiements/retours arrière, consulter [runbook-railway.md](runbook-railway.md).
+
 ## Développement local
 
 Les deux clones restent voisins sous `Projets/MathGraph/` : `mathgraph_backend/` et `maths_graph_typescript/`.
