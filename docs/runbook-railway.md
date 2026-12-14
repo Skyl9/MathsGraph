@@ -16,9 +16,9 @@ Ce runbook consigne l'état vérifié de l'infrastructure Railway de MathGraph (
 
 | Service | ID Railway | Source / Image | Domaine / Volume | Port | Politique de veille & redémarrage |
 | --- | --- | --- | --- | --- | --- |
-| `MathsGraph` | `ac0ed8df-826f-475e-886a-947976ba4c0f` | `Skyl9/MathsGraph` (`master`, `Dockerfile`) | `https://mathsgraph-production.up.railway.app` | `8000` | `sleepApplication: true`, `restartPolicyType: NEVER` |
-| `MathsGraphFrontend` | `6f44507c-5481-43d9-ae5c-936568356b04` | `Skyl9/MathsGraphFrontend` (`master`, `Dockerfile`) | `https://mathsgraphfrontend-production.up.railway.app` | `8080` | `sleepApplication: true`, `restartPolicyType: NEVER` |
-| `Postgres` | `74d70cee-b005-4ce7-ad30-81314d7a8164` | `ghcr.io/railwayapp-templates/postgres-ssl:16` | Volume `snake-volume` (`/var/lib/postgresql/data`, 500 Mo max) | `5432` | `sleepApplication: true`, `restartPolicyType: ON_FAILURE` (10 essais) |
+| `MathsGraph` | `ac0ed8df-826f-475e-886a-947976ba4c0f` | `Skyl9/MathsGraph` (`master`, `Dockerfile`) | `https://mathsgraph-production.up.railway.app` | `8000` | `sleepApplication: true` (imposé plan `FREE`), `healthcheckPath: /health`, `restartPolicyType: ON_FAILURE` (10), `preDeployCommand: ["/app/.venv/bin/alembic upgrade head"]` |
+| `MathsGraphFrontend` | `6f44507c-5481-43d9-ae5c-936568356b04` | `Skyl9/MathsGraphFrontend` (`master`, `Dockerfile`) | `https://mathsgraphfrontend-production.up.railway.app` | `8080` | `sleepApplication: true` (imposé plan `FREE`), `healthcheckPath: /env-config.js`, `restartPolicyType: ON_FAILURE` (10) |
+| `Postgres` | `74d70cee-b005-4ce7-ad30-81314d7a8164` | `ghcr.io/railwayapp-templates/postgres-ssl:16` | Volume `snake-volume` (`/var/lib/postgresql/data`, 500 Mo max) | `5432` | `sleepApplication: true` (imposé plan `FREE`), `restartPolicyType: ON_FAILURE` (10 essais) |
 
 ---
 
@@ -26,10 +26,10 @@ Ce runbook consigne l'état vérifié de l'infrastructure Railway de MathGraph (
 
 ### État observé (2026-12-14)
 
-- **PITR Railway :** désactivé (`enabled: false`, `isHaCluster: false`, `bucketWired: false`, `backups: []`, `schedules: []`).
-- **Backups de volume (`snake-volume`, `91f65513-bff0-4c95-8584-f4c610950da2`) :** aucun snapshot existant (`volumeInstanceBackupList: []`) et aucune planification (`volumeInstanceBackupScheduleList: []`).
+- **PITR Railway & Backups de volume (`snake-volume`, `91f65513-bff0-4c95-8584-f4c610950da2`) :** indisponibles sur le workspace actuel en plan `FREE` (*« Manual backups and backup schedules are only available for Pro workspaces »*).
+- **Contrainte `sleepApplication` vérifiée :** sur le plan `FREE`, Railway impose le mode serverless (`sleepApplication: true`). La tentative de passage à `sleepApplication: false` a été rejetée au déploiement (*« Free plan deployments must be serverless »*) et immédiatement rétablie.
 - **Utilisation volume :** `133,47 Mo / 500 Mo` (`26,7%`), pas de PgBouncer (`attached: false`).
-- **Risque identifié :** absence totale de sauvegarde automatisée et de rétention sur la base de production ; la mise en veille (`sleepApplication: true`) provoque en outre une récupération WAL à chaque réveil (`database system was not properly shut down; automatic recovery in progress`).
+- **Risque identifié :** sans plan Pro (ou job externe planifié de `pg_dump` 16 chiffré vers stockage objet / artefact privé), aucune sauvegarde automatisée n'existe côté Railway ; la mise en veille (`sleepApplication: true`) reste obligatoire en `FREE` et provoque une récupération WAL à chaque réveil (`database system was not properly shut down; automatic recovery in progress`).
 
 ### Procédure de sauvegarde manuelle (logique, hors production destructive)
 
@@ -87,12 +87,12 @@ psql "postgresql://<user>:<password>@<host>:<port>/mathgraph_restore_check" \
   - API `GET /health` → `200 OK` (`{"status":"ok","message":"FastAPI is running!"}`), sans test DB.
   - API `GET /db-health` → `SELECT 1` avec timeout `3.0s` (`200 OK` si DB prête, `504` si timeout, `500` si erreur psycopg).
   - Frontend `GET /` et `GET /env-config.js` → `200 OK` (Nginx port `8080`, runtime config non cachée).
-- **Health checks Railway :** **non configurés** sur les 3 services (`healthcheckPath: null`, `healthcheckCommand: null`, `healthcheckTimeout: null`).
+- **Health checks Railway (configurés le 2026-12-14) :** `healthcheckPath: /health` (`MathsGraph`), `healthcheckPath: /env-config.js` (`MathsGraphFrontend`), `restartPolicyType: ON_FAILURE` (10 tentatives max) sur les deux services.
 - **Incident de réveil froid DB observé en direct :**
   - Le `2026-12-14T14:47:32Z`, `GET /db-health` a renvoyé **HTTP 500** (`server closed the connection unexpectedly`) car `Postgres` sortait de veille (`SLEEPING`, recovery WAL). À `14:48:11Z`, `GET /db-health` est revenu à **HTTP 200**.
   - Le `2026-12-12T11:18:03Z`, la tâche de fond `app.core.tasks.clean_expired_tokens_and_sessions` a échoué au démarrage pour la même raison (`FATAL: the database system is starting up`).
 - **Journaux d'erreur :**
-  - Backend : `app/core/logging_config.py` utilise `logging.StreamHandler()` sans `stream=sys.stdout`, envoyant les logs `INFO` sur `stderr`. Railway classe donc tous les logs `INFO` Uvicorn/FastAPI en `level: "error"`, noyant les vraies erreurs.
+  - Backend : `app/core/logging_config.py` séparait initialement mal `stdout`/`stderr` (`StreamHandler` sans `stream=sys.stdout`, classant les `INFO` en `level: "error"` dans Railway) ; corrigé avec routage explicite `< WARNING` → `sys.stdout` et `>= WARNING` → `sys.stderr`.
   - Frontend : `src/services/logger.ts` journalise uniquement dans la console navigateur (`console.error`) sans collecteur distant (Sentry désactivé/commenté).
 - **Alertes :** `notificationRules: []` sur le workspace `skyl9's Projects` ; aucun webhook configuré ; 1 tableau de bord d'observabilité par défaut (`98e13af2-a7b5-4ce1-a4e5-37e5c94fde5a`).
 
@@ -126,7 +126,7 @@ psql "postgresql://<user>:<password>@<host>:<port>/mathgraph_restore_check" \
 ### État observé (2026-12-14)
 
 - **Déploiement automatique :** déclenché sur push `master` pour `MathsGraph` et `MathsGraphFrontend` (`builder: DOCKERFILE`).
-- **Manque critique détecté (`preDeployCommand: null`) :** les migrations Alembic ne s'exécutent **pas** automatiquement au déploiement. Le déploiement `4ec0bb81` (commit `181d936`, 2026-12-14T14:49:59Z) a atteint le statut `SUCCESS` sans que les migrations BDD aient tourné sur `Postgres`, provoquant un **HTTP 500 sur `GET /graph`** (`ProgrammingError: column concepts.category_id does not exist`).
+- **Manque corrigé (`preDeployCommand`) :** le `2026-12-14`, `preDeployCommand: null` avait laissé `Postgres` sans table `alembic_version` après déploiement de `181d936` (**HTTP 500 sur `GET /graph`**, `column concepts.category_id does not exist`). Après sauvegarde `pg_dump` v16, la base de production a été estampillée à `7323d2c13e11`, migrée vers `a1b2c3d4e5f6` (`head`), et `preDeployCommand: "/app/.venv/bin/alembic upgrade head"` a été activé sur `MathsGraph`.
 
 ### Critères d'un déploiement sain
 
