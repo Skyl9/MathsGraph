@@ -8,8 +8,7 @@ from app.core.deps import get_current_user_payload
 from app.db.database import get_db
 from app.schemas import CreateData, Response
 from app.schemas.mathematicien import MathematicienResponse, MathematicienName, MathematicienUpdate
-from app.services import MathematicienService
-from app.services.mathematicien_service import logger
+from app.services.mathematicien_service import MathematicienService, logger
 
 router = APIRouter(prefix="/mathematiciens", tags=["mathematicien"])
 

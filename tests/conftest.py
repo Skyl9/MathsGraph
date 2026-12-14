@@ -16,7 +16,7 @@ from app.core.security import get_password_hash
 from app.db.database import get_db
 from app.db.models import Base
 from app.main import app
-from app.services import AuthService
+from app.services.auth_service import AuthService
 from app.services.comments_service import CommentsService
 from tests.constants import TEST_PASSWORD, TEST_USER_NAME, TEST_USER_EMAIL, ADMIN_USER_NAME, ADMIN_EMAIL, ADMIN_PASSWORD
 

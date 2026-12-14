@@ -6,8 +6,7 @@ from app.core.deps import get_current_user_payload
 from app.db.database import get_db
 from app.schemas import CreateData, Response
 from app.schemas.categorie import CategorieBase, CategoryUpdate
-from app.services import CategoryService
-from app.services.category_service import logger
+from app.services.category_service import CategoryService, logger
 
 router = APIRouter(prefix="/categories", tags=["category"])
 

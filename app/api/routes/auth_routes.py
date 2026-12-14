@@ -7,8 +7,7 @@ from app.core.limiter import limiter
 from app.db.database import get_db
 from app.schemas.auth import Token, UserCreate, User, PasswordResetRequestSchema, PasswordResetConfirmSchema
 from app.schemas.response import Response as ApiResponse
-from app.services import AuthService
-from app.services.auth_service import logger
+from app.services.auth_service import AuthService, logger
 
 router = APIRouter(tags=["authentication"])
 
