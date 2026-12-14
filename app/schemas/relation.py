@@ -10,9 +10,6 @@ class RelationType(BaseModel):
     description: Optional[str] = Field(
         None, description="Description détaillée de la relation", examples=["Cette relation implique que..."]
     )
-    date_relation: Optional[str] = Field(
-        None, description="Date ou époque de la relation", examples=["19ème siècle", "2024-01-01"]
-    )
 
 
 class RelationCreate(RelationType):
@@ -42,7 +39,6 @@ class RelationResponse(RelationType):
                 {
                     "id": 1,
                     "description": "Corollaire direct",
-                    "date_relation": "19ème siècle",
                     "concept_source": {"id": 10, "nom": "Théorème de Pythagore"},
                     "concept_cible": {"id": 12, "nom": "Distance euclidienne"},
                     "type_relation": "implication",

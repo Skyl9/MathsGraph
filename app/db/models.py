@@ -141,10 +141,10 @@ class Tag(Base):
 
 
 class Type(Base):
-    __tablename__ = "type"
+    __tablename__ = "concept_types"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    type: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     requires_proof: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
 
     # Relations
@@ -179,10 +179,10 @@ class Concept(Base):
     demonstration: Mapped[Optional[str]] = mapped_column(Text)
     verification: Mapped[bool] = mapped_column(Boolean, server_default="false")
     date_modification: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
+        DateTime(timezone=True), server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
-    categorie_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
-    type_id: Mapped[int] = mapped_column(ForeignKey("type.id", ondelete="RESTRICT"), server_default="1")
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    type_id: Mapped[int] = mapped_column(ForeignKey("concept_types.id", ondelete="RESTRICT"), server_default="1")
     origin_year: Mapped[Optional[int]] = mapped_column(Integer)
     year_precision: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
     summary_intuitive: Mapped[Optional[str]] = mapped_column(Text)
@@ -255,7 +255,7 @@ class Concept(Base):
             name="chk_concepts_year_precision",
         ),
         Index("idx_concepts_date_modification", "date_modification"),
-        Index("idx_concepts_categorie_id", "categorie_id"),
+        Index("idx_concepts_category_id", "category_id"),
         Index("idx_concepts_type_id", "type_id"),
         Index("idx_concepts_search_vector", "search_vector", postgresql_using="gin"),
         Index("idx_concepts_nom_trgm", "nom", postgresql_using="gin", postgresql_ops={"nom": "gin_trgm_ops"}),
@@ -279,19 +279,19 @@ class Alias(Base):
 
 
 class ForeignName(Base):
-    __tablename__ = "foreign_name"
+    __tablename__ = "foreign_names"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    nom_etranger: Mapped[str] = mapped_column("Nom_étranger", Text, nullable=False)
-    langue: Mapped[str] = mapped_column(Text, nullable=False)
+    translated_name: Mapped[str] = mapped_column(Text, nullable=False)
+    language_code: Mapped[str] = mapped_column(Text, nullable=False)
     concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
 
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="foreign_names")
 
     __table_args__ = (
-        Index("idx_foreign_name_langue", "langue"),
-        Index("idx_foreign_name_concept_langue", "concept_id", "langue"),
+        Index("idx_foreign_names_language_code", "language_code"),
+        Index("idx_foreign_names_concept_language", "concept_id", "language_code"),
     )
 
 
@@ -324,7 +324,6 @@ class Relation(Base):
     concept_cible: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
     type_relation: Mapped[str] = mapped_column(Text, nullable=False)
     relation_nature: Mapped[str] = mapped_column(String(20), nullable=False, server_default="deductive")
-    date_relation: Mapped[Optional[datetime]] = mapped_column(DateTime)
     description: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relations
@@ -368,14 +367,14 @@ class User(Base):
     bio: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relations
-    comments: Mapped[List["Comment"]] = relationship("Comment", back_populates="user")
+    comments: Mapped[List["Comment"]] = relationship("Comment", foreign_keys="[Comment.user_id]", back_populates="user")
     favorites: Mapped[List["UserFavorite"]] = relationship("UserFavorite", back_populates="user")
     contributions: Mapped[List["UserContribution"]] = relationship("UserContribution", back_populates="user")
     sessions: Mapped[List["UserSession"]] = relationship("UserSession", back_populates="user")
     reset_tokens: Mapped[List["PasswordResetToken"]] = relationship("PasswordResetToken", back_populates="user")
     modified_versions: Mapped[List["ConceptVersion"]] = relationship("ConceptVersion", back_populates="modifier")
     notifications: Mapped[List["Notification"]] = relationship(
-        "Notification", back_populates="user", cascade="all, delete-orphan"
+        "Notification", foreign_keys="[Notification.user_id]", back_populates="user", cascade="all, delete-orphan"
     )
     drafts: Mapped[List["ConceptDraft"]] = relationship(
         "ConceptDraft",
@@ -407,19 +406,30 @@ class Comment(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("comments.id", onupdate="CASCADE", ondelete="CASCADE"))
     is_deleted: Mapped[bool] = mapped_column(Boolean, server_default="false")
     field: Mapped[str] = mapped_column(Text, nullable=False)
+    is_resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    resolved_by: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="comments")
-    user: Mapped["User"] = relationship("User", back_populates="comments")
+    user: Mapped[Optional["User"]] = relationship("User", foreign_keys=[user_id], back_populates="comments")
+    resolver: Mapped[Optional["User"]] = relationship("User", foreign_keys=[resolved_by])
     parent: Mapped[Optional["Comment"]] = relationship("Comment", remote_side=[id], back_populates="children")
     children: Mapped[List["Comment"]] = relationship("Comment", back_populates="parent")
 
     __table_args__ = (
         CheckConstraint("(parent_id IS NULL) OR (parent_id <> id)", name="chk_parent_not_self"),
+        CheckConstraint(
+            "field IN ('general', 'nom', 'type', 'enonce', 'category', 'mathematicien', "
+            "'demonstration', 'summary_intuitive', 'historical_context', 'alias', 'source', "
+            "'relation', 'tag', 'Historique', 'foreign_names', 'lean_statement', 'lean_proof')",
+            name="chk_comments_field",
+        ),
         Index("idx_comments_concept_id", "concept_id"),
         Index("idx_comments_parent_id", "parent_id"),
         Index("idx_comments_user_id", "user_id"),
         Index("idx_comments_created_at", "created_at"),
+        Index("idx_comments_resolved_by", "resolved_by"),
     )
 
 
@@ -483,7 +493,7 @@ class UserFavorite(Base):
     concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
     category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
     mathematicien_id: Mapped[Optional[int]] = mapped_column(ForeignKey("mathematiciens.id", ondelete="CASCADE"))
-    type_id: Mapped[Optional[int]] = mapped_column(ForeignKey("type.id", ondelete="CASCADE"))
+    type_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concept_types.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     notify_on_change: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
@@ -666,14 +676,31 @@ class Notification(Base):
     is_read: Mapped[bool] = mapped_column(Boolean, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     concept_id: Mapped[Optional[int]] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"))
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False, server_default="concept_updated")
+    actor_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    event_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column("metadata", JSONB)
 
     # Relations
-    user: Mapped["User"] = relationship("User", back_populates="notifications")
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id], back_populates="notifications")
+    actor: Mapped[Optional["User"]] = relationship("User", foreign_keys=[actor_id])
     concept: Mapped[Optional["Concept"]] = relationship("Concept", back_populates="notifications")
 
     __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('concept_updated', 'comment_added', 'comment_reply', 'comment_resolved', "
+            "'draft_submitted', 'draft_approved', 'draft_rejected', "
+            "'formalization_verified', 'formalization_failed', 'system')",
+            name="chk_notifications_event_type",
+        ),
         Index("idx_notifications_user_id_is_read", "user_id", "is_read"),
+        Index(
+            "idx_notifications_user_unread",
+            "user_id",
+            created_at.desc(),
+            postgresql_where=text("is_read = false"),
+        ),
         Index("idx_notifications_concept_id", "concept_id"),
+        Index("idx_notifications_actor_id", "actor_id"),
     )
 
 

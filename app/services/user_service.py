@@ -111,7 +111,7 @@ class UserService:
                 dictList.append(
                     {
                         "id": fav.type.id,
-                        "nom": fav.type.type,
+                        "nom": fav.type.name,
                         "category": "type",
                         "notify_on_change": fav.notify_on_change,
                     }

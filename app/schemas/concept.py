@@ -1,6 +1,6 @@
 from __future__ import annotations  # Activer les annotations différées (Python 3.7+)
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from typing import Optional, List
 from datetime import datetime
 
 from typing import TYPE_CHECKING
@@ -74,9 +74,14 @@ class ConceptCreate(ConceptBase):
     mathematiciens: Optional[List[ConceptMathematicienInput]] = Field(
         default=None, description="Liste des mathématiciens associés avec leurs rôles et ordre."
     )
-    categorie_id: Optional[int] = Field(
-        default=None, description="L'identifiant de la catégorie du concept.", examples=[5]
+    category_id: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("category_id", "categorie_id"),
+        description="L'identifiant de la catégorie du concept.",
+        examples=[5],
     )
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class Mathematicien(BaseModel):
@@ -143,6 +148,12 @@ class ConceptFormalizationSummary(BaseModel):
     )
 
 
+class ConceptForeignNameItem(BaseModel):
+    id: Optional[int] = Field(default=None, description="L'identifiant unique de la traduction.", examples=[1])
+    translated_name: str = Field(description="Nom traduit du concept.", examples=["Pythagorean theorem"])
+    language_code: str = Field(description="Code de la langue (ISO 639-1).", examples=["en"])
+
+
 class ConceptResponse(ConceptBase):
     id: int = Field(description="L'identifiant unique du concept.", examples=[42])
     mathematicien: Optional[Mathematicien] = Field(
@@ -159,7 +170,7 @@ class ConceptResponse(ConceptBase):
     relations: Optional[List["RelationResponse"]] = Field(
         default=[], description="Les relations avec d'autres concepts."
     )
-    noms_etrangers: Optional[List[Dict]] = Field(
+    noms_etrangers: Optional[List[ConceptForeignNameItem]] = Field(
         default=[], description="Les traductions ou noms étrangers du concept."
     )
     date_modification: Optional[datetime] = Field(
@@ -191,7 +202,7 @@ class ConceptResponse(ConceptBase):
                             "concept_cible": {"id": 8, "nom": "Axiome d'Euclide"},
                         }
                     ],
-                    "noms_etrangers": [{"nom": "Pythagorean theorem", "langue": "en", "pays": "UK"}],
+                    "noms_etrangers": [{"id": 1, "translated_name": "Pythagorean theorem", "language_code": "en"}],
                     "date_modification": "2026-06-25T14:30:00Z",
                     "tags": [{"id": 1, "tag": "Géométrie"}],
                 }

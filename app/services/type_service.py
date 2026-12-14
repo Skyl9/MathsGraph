@@ -19,7 +19,7 @@ class TypeService:
     async def get_all_type_name(self) -> list[TypeNom]:
         types_fetched = await self.repo.get_all()
 
-        return [TypeNom(id=t.id, nom=t.type) for t in types_fetched]
+        return [TypeNom(id=t.id, nom=t.name) for t in types_fetched]
 
     async def get_one_type(self, id_type: int) -> TypeResponse:
         type_fetched = await self.repo.get_by_id(id_type)
@@ -29,14 +29,14 @@ class TypeService:
 
         return TypeResponse(
             id=type_fetched.id,
-            type=type_fetched.type,
+            type=type_fetched.name,
         )
 
     async def update_type(self, id_type: int, data: TypeUpdate, current_user: dict):
         verify_admin_moderator(current_user)
 
         data_dict = data.model_dump() if isinstance(data, TypeUpdate) else data
-        allowed_fields = {"type"}
+        allowed_fields = {"type", "name"}
         field: str = data_dict["field"]
 
         if field not in allowed_fields:
@@ -46,7 +46,7 @@ class TypeService:
         if not type_fetched:
             raise NotFoundException(f"Type introuvable : {id_type}")
 
-        setattr(type_fetched, field, data_dict["value"])
+        type_fetched.name = data_dict["value"]
 
         await self.repo.flush()
 
@@ -68,7 +68,7 @@ class TypeService:
         if existing_type is not None:
             raise ConflictException(detail="Type already exists")
 
-        new_type = Type(type=nom_type)
+        new_type = Type(name=nom_type)
         await self.repo.add(new_type)
 
         try:
@@ -82,4 +82,4 @@ class TypeService:
         if not type_fetched:
             raise NotFoundException(f"Type introuvable : {nom}")
 
-        return {"id": type_fetched.id, "type": type_fetched.type}
+        return {"id": type_fetched.id, "type": type_fetched.name}

@@ -9,6 +9,6 @@ class TypeRepository(BaseRepository[Type]):
         super().__init__(Type, db)
 
     async def get_by_name(self, nom: str):
-        query = select(Type).where(Type.type == nom)
+        query = select(Type).where(Type.name == nom)
         result = await self.db.execute(query)
         return result.scalars().first()

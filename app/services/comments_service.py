@@ -1,12 +1,33 @@
 import logging
+from uuid import UUID as PyUUID
+
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundException, ForbiddenException
+from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.db.models import Comment
 from app.repositories.comments_repository import CommentsRepository
+from app.schemas.enums import CommentField
 
 logger = logging.getLogger(__name__)
+
+
+def _serialize_comment(comment: Comment, username: str | None = None) -> dict:
+    return {
+        "id": comment.id,
+        "concept_id": comment.concept_id,
+        "user_id": comment.user_id,
+        "content": comment.content,
+        "created_at": comment.created_at,
+        "updated_at": comment.updated_at,
+        "parent_id": comment.parent_id,
+        "is_deleted": comment.is_deleted,
+        "is_resolved": comment.is_resolved,
+        "resolved_by": comment.resolved_by,
+        "resolved_at": comment.resolved_at,
+        "field": comment.field,
+        "username": username,
+    }
 
 
 class CommentsService:
@@ -16,26 +37,12 @@ class CommentsService:
     async def get_comments(self, concept_id: int) -> list[dict]:
         comments = await self.repo.get_comments_by_concept(concept_id)
 
-        return [
-            {
-                "id": c.id,
-                "concept_id": c.concept_id,
-                "user_id": c.user_id,
-                "content": c.content,
-                "created_at": c.created_at,
-                "updated_at": c.updated_at,
-                "parent_id": c.parent_id,
-                "is_deleted": c.is_deleted,
-                "field": c.field,
-                "username": c.user.username if c.user else None,
-            }
-            for c in comments
-        ]
+        return [_serialize_comment(c, c.user.username if c.user else None) for c in comments]
 
     async def add_comment(
         self,
         concept_id: int,
-        field: str,
+        field: CommentField | str,
         username: str | None,
         content: str,
         parent_id: int | None = None,
@@ -54,25 +61,25 @@ class CommentsService:
             raise NotFoundException(detail="Concept introuvable")
 
         actual_parent_id = None if parent_id == 0 else parent_id
+        field_val = field.value if isinstance(field, CommentField) else field
 
         new_comment = Comment(
-            concept_id=concept_id, user_id=user_id, content=content, parent_id=actual_parent_id, field=field
+            concept_id=concept_id, user_id=user_id, content=content, parent_id=actual_parent_id, field=field_val
         )
         await self.repo.add_comment(new_comment)
 
-        return {
-            "id": new_comment.id,
-            "concept_id": new_comment.concept_id,
-            "user_id": new_comment.user_id,
-            "content": new_comment.content,
-            "created_at": new_comment.created_at,
-            "updated_at": new_comment.updated_at,
-            "parent_id": new_comment.parent_id,
-            "is_deleted": new_comment.is_deleted,
-            "field": new_comment.field,
-        }
+        return _serialize_comment(new_comment, username)
 
-    async def update_comment(self, comment_id: int, content: str, current_user: dict) -> dict:
+    async def update_comment(
+        self,
+        comment_id: int,
+        content: str | None,
+        current_user: dict,
+        is_resolved: bool | None = None,
+    ) -> dict:
+        if content is None and is_resolved is None:
+            raise BadRequestException(detail="Aucune modification fournie pour le commentaire.")
+
         comment = await self.repo.get_comment_by_id(comment_id)
 
         if not comment or comment.is_deleted:
@@ -87,28 +94,25 @@ class CommentsService:
         if not (is_author or is_admin):
             raise ForbiddenException(detail="Vous n'êtes pas autorisé à modifier ce commentaire.")
 
-        comment.content = content
-        # updated_at est géré par server_default=func.now() ou onupdate=func.now() dans les modèles si configuré,
-        # sinon on peut le faire manuellement ici si nécessaire.
-        # Dans models.py: created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-        # updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-        # Il manque onupdate sur updated_at dans models.py, mais gardons la logique du service original:
+        if content is not None:
+            comment.content = content
+
+        if is_resolved is not None:
+            comment.is_resolved = is_resolved
+            if is_resolved:
+                raw_id = current_user.get("id")
+                comment.resolved_by = raw_id if isinstance(raw_id, PyUUID) else PyUUID(str(raw_id)) if raw_id else None
+                comment.resolved_at = func.now()
+            else:
+                comment.resolved_by = None
+                comment.resolved_at = None
+
         comment.updated_at = func.now()
 
         await self.repo.flush()
         await self.repo.refresh(comment)
 
-        return {
-            "id": comment.id,
-            "concept_id": comment.concept_id,
-            "user_id": comment.user_id,
-            "content": comment.content,
-            "created_at": comment.created_at,
-            "updated_at": comment.updated_at,
-            "parent_id": comment.parent_id,
-            "is_deleted": comment.is_deleted,
-            "field": comment.field,
-        }
+        return _serialize_comment(comment)
 
     async def delete_comment(self, comment_id: int, current_user: dict) -> None:
         comment = await self.repo.get_comment_by_id(comment_id)
@@ -142,6 +146,7 @@ class CommentsService:
                 "username": c.user.username if c.user else None,
                 "content": c.content,
                 "created_at": c.created_at.isoformat() if c.created_at else None,
+                "is_resolved": c.is_resolved,
                 "field": c.field,
             }
             for c in comments

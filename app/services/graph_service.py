@@ -59,7 +59,7 @@ class GraphService:
                     id=concept.id,
                     nom=concept.nom,
                     enonce=concept.enonce,
-                    typeMath=concept.type.type if concept.type else None,
+                    typeMath=concept.type.name if concept.type else None,
                     domaine=concept.category.nom if concept.category else "Non classé",
                     annee=annee,
                     epoque=epoque,

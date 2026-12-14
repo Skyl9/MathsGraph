@@ -73,7 +73,7 @@ async def update_comment(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user_payload),
 ):
-    await CommentsService(db).update_comment(comment_id, data.content, current_user)
+    await CommentsService(db).update_comment(comment_id, data.content, current_user, is_resolved=data.is_resolved)
     await db.commit()
     logger.debug(
         f"Route PATCH /comments/update/{comment_id} a correctement mis à jour le commentaire d'id : {comment_id}"

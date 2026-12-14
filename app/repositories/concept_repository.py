@@ -60,7 +60,7 @@ class ConceptRepository:
 
     async def get_type_dict(self, type_ids: set):
         res_type = await self.db.execute(select(Type).where(Type.id.in_(type_ids)))
-        return {t.id: t.type for t in res_type.scalars()}
+        return {t.id: t.name for t in res_type.scalars()}
 
     async def get_concept_dict(self, concept_ids: set):
         res_concept = await self.db.execute(select(Concept.id, Concept.nom).where(Concept.id.in_(concept_ids)))
@@ -99,7 +99,7 @@ class ConceptRepository:
         return result.scalar_one_or_none()
 
     async def get_type_id_by_name(self, name: str):
-        query = select(Type.id).where(Type.type == name)
+        query = select(Type.id).where(Type.name == name)
         return await self.db.scalar(query)
 
     async def get_category_id_by_name(self, name: str):
@@ -151,7 +151,7 @@ class ConceptRepository:
         await self.db.execute(delete(ForeignName).where(ForeignName.concept_id == concept_id))
 
     async def get_editable_fields_options(self):
-        types = (await self.db.execute(select(Type.type).distinct())).scalars().all()
+        types = (await self.db.execute(select(Type.name).distinct())).scalars().all()
         categories = (await self.db.execute(select(Category.nom).distinct())).scalars().all()
         mathematiciens = (await self.db.execute(select(Mathematicien.nom).distinct())).scalars().all()
         return {"mathematicien": list(mathematiciens), "categorie": list(categories), "type": list(types)}

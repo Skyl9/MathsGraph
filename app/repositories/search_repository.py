@@ -86,7 +86,7 @@ class SearchRepository:
         if filters.verifiedOnly:
             conditions.append(Concept.verification.is_(True))
         if filters.categorie_id:
-            conditions.append(Concept.categorie_id == filters.categorie_id)
+            conditions.append(Concept.category_id == filters.categorie_id)
         if filters.type_id:
             conditions.append(Concept.type_id == filters.type_id)
         if filters.mathematicien_id:

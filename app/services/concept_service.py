@@ -77,7 +77,12 @@ def format_source(source):
 def format_foreign_name(foreign_name):
     string_foreign_name = ""
     for i in foreign_name:
-        string = i + "\n"
+        if isinstance(i, dict):
+            name = i.get("translated_name") or i.get("nom_etranger") or i.get("Nom_étranger") or i.get("nom") or ""
+            lang = i.get("language_code") or i.get("langue") or ""
+            string = f"{name} ({lang})\n" if lang else f"{name}\n"
+        else:
+            string = str(i) + "\n"
         string_foreign_name += string
     return string_foreign_name
 
@@ -164,7 +169,7 @@ class ConceptService:
         return {
             "id": concept_obj.id,
             "nom": concept_obj.nom,
-            "type": concept_obj.type.type if concept_obj.type else None,
+            "type": concept_obj.type.name if concept_obj.type else None,
             "enonce": concept_obj.enonce,
             "demonstration": concept_obj.demonstration,
             "verification": concept_obj.verification,
@@ -175,7 +180,7 @@ class ConceptService:
             "historical_context": concept_obj.historical_context,
             "mathematicien": primary_mathematicien,
             "mathematiciens": mathematiciens_list,
-            "categorie": {"id": concept_obj.categorie_id, "category": concept_obj.category.nom}
+            "categorie": {"id": concept_obj.category_id, "category": concept_obj.category.nom}
             if concept_obj.category
             else None,
             "aliases": [a.alias for a in concept_obj.aliases],
@@ -194,9 +199,8 @@ class ConceptService:
             "noms_etrangers": [
                 {
                     "id": n.id,
-                    "Nom_francais": concept_obj.nom,
-                    "Nom_étranger": n.nom_etranger,
-                    "langue": n.langue,
+                    "translated_name": n.translated_name,
+                    "language_code": n.language_code,
                 }
                 for n in concept_obj.foreign_names
             ],
@@ -240,7 +244,7 @@ class ConceptService:
             return cat.nom if cat else id_val
         if field_type == "type":
             t = await self.repo.get_type_by_id(int(id_val))
-            return t.type if t else id_val
+            return t.name if t else id_val
 
         if field_type in ["sources", "aliases", "noms_etrangers", "relations"]:
             try:
@@ -572,7 +576,14 @@ class ConceptService:
                 message = f"Le concept a été modifié ({fields_label}) par {username}."
                 notif_service = NotificationService(self.db)
                 for u_id in user_ids:
-                    await notif_service.create_notification(u_id, message, concept_id)
+                    await notif_service.create_notification(
+                        u_id,
+                        message,
+                        concept_id,
+                        event_type="concept_updated",
+                        actor_id=user_id,
+                        metadata={"changeset_id": str(changeset.id), "fields": modified_fields},
+                    )
         except Exception as e:
             logger.warning(f"Erreur lors de la création des notifications: {e}")
 
@@ -597,9 +608,9 @@ class ConceptService:
         return old_value, new_id
 
     async def _update_category(self, concept: Concept, new_value_raw: str) -> tuple[Any, Any]:
-        old_value = concept.categorie_id
+        old_value = concept.category_id
         new_id = await self.repo.get_category_id_by_name(new_value_raw)
-        concept.categorie_id = new_id
+        concept.category_id = new_id
         return old_value, new_id
 
     async def _update_mathematicien(self, concept: Concept, new_value_raw: str | None) -> tuple[Any, Any]:
@@ -796,23 +807,38 @@ class ConceptService:
         current_fn = await self.repo.get_concept_foreign_names(concept_id)
         old_value = json.dumps(
             [
-                {"id": n.id, "concept_id": n.concept_id, "Nom_étranger": n.nom_etranger, "langue": n.langue}
+                {
+                    "id": n.id,
+                    "concept_id": n.concept_id,
+                    "translated_name": n.translated_name,
+                    "language_code": n.language_code,
+                }
                 for n in current_fn
             ]
         )
 
         # Supprimer les anciens noms étrangers et insérer les nouveaux
         await self.repo.delete_concept_foreign_names(concept_id)
+        normalized_new = []
         for fn_data in new_value_raw:
+            translated_name = (
+                fn_data.get("translated_name")
+                or fn_data.get("nom_etranger")
+                or fn_data.get("Nom_étranger")
+                or fn_data.get("nom")
+                or ""
+            )
+            language_code = fn_data.get("language_code") or fn_data.get("langue") or ""
             await self.repo.add(
                 ForeignName(
                     concept_id=concept_id,
-                    nom_etranger=fn_data.get("nom_etranger") or fn_data.get("Nom_étranger", ""),
-                    langue=fn_data.get("langue", ""),
+                    translated_name=translated_name,
+                    language_code=language_code,
                 )
             )
+            normalized_new.append({"translated_name": translated_name, "language_code": language_code})
 
-        new_value = json.dumps(new_value_raw)
+        new_value = json.dumps(normalized_new)
         return old_value, new_value
 
     async def get_editable_fields_options(self):
@@ -861,7 +887,7 @@ class ConceptService:
             enonce=data_dict["enonce"],
             demonstration=data_dict.get("demonstration"),
             type_id=type_id,
-            categorie_id=data_dict.get("categorie_id"),
+            category_id=data_dict.get("category_id"),
             origin_year=data_dict.get("origin_year"),
             year_precision=year_precision_val or "unknown",
             summary_intuitive=data_dict.get("summary_intuitive"),

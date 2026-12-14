@@ -41,7 +41,7 @@ class AdminService:
                 {
                     "id": c.id,
                     "nom": c.nom,
-                    "type": c.type.type if c.type else None,
+                    "type": c.type.name if c.type else None,
                 }
                 for c in result["items"]
             ],

@@ -1,11 +1,19 @@
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from typing import Optional
 from .base import TimestampModel
 
 
 class NomEtrangerBase(BaseModel):
-    nom: str = Field(description="Le nom du concept dans la langue étrangère.", examples=["Pythagorean theorem"])
-    langue: str = Field(description="Le code ou le nom de la langue.", examples=["en"])
+    translated_name: str = Field(
+        validation_alias=AliasChoices("translated_name", "nom_etranger", "Nom_étranger", "nom"),
+        description="Le nom du concept dans la langue étrangère.",
+        examples=["Pythagorean theorem"],
+    )
+    language_code: str = Field(
+        validation_alias=AliasChoices("language_code", "langue"),
+        description="Le code ISO ou le nom de la langue.",
+        examples=["en"],
+    )
     pays: Optional[str] = Field(
         default=None, description="Le pays d'origine de cette appellation.", examples=["Royaume-Uni"]
     )
@@ -14,6 +22,8 @@ class NomEtrangerBase(BaseModel):
         description="Des notes explicatives sur ce nom étranger.",
         examples=["Appellation commune dans le monde anglo-saxon"],
     )
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
 class NomEtrangerCreate(NomEtrangerBase):

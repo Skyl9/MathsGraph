@@ -154,4 +154,4 @@ async def generate_type_image(type_id: int, db: AsyncSession = Depends(get_db)):
     t = await repo.get_by_id(type_id)
     if not t:
         raise HTTPException(status_code=404, detail="Type not found")
-    return create_image_for_text(t.type, "MathGraph - Type de concept")
+    return create_image_for_text(t.name, "MathGraph - Type de concept")
