@@ -15,7 +15,7 @@ class SearchService:
     async def global_quick_search(self, query: str, limit: int = 5) -> list[dict]:
         """Cherche un terme dans les concepts, mathématiciens et catégories."""
         search_pattern = f"%{query}%"
-        rows = await self.repo.global_quick_search(search_pattern, limit)
+        rows = await self.repo.global_quick_search(search_pattern, limit, query=query)
         return [{"id": r.id, "nom": r.nom, "entity_type": r.entity_type} for r in rows]
 
     async def advanced_search(self, search_term: str, filters: SearchFilters):

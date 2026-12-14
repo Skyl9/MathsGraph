@@ -1,5 +1,5 @@
 from datetime import datetime, date
-from typing import List, Optional
+from typing import Any, List, Optional
 import uuid
 from uuid import UUID as PyUUID
 
@@ -18,11 +18,12 @@ from sqlalchemy import (
     Index,
     Table,
     Column,
+    Computed,
     func,
     Enum,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.schemas.enums import VueLayout
@@ -186,6 +187,15 @@ class Concept(Base):
     year_precision: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
     summary_intuitive: Mapped[Optional[str]] = mapped_column(Text)
     historical_context: Mapped[Optional[str]] = mapped_column(Text)
+    search_vector: Mapped[Optional[Any]] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "setweight(to_tsvector('french', coalesce(nom, '')), 'A') || "
+            "setweight(to_tsvector('french', coalesce(summary_intuitive, '')), 'B') || "
+            "setweight(to_tsvector('french', coalesce(enonce, '')), 'C')",
+            persisted=True,
+        ),
+    )
 
     # Relations
     mathematicien_links: Mapped[List["ConceptMathematicien"]] = relationship(
@@ -244,11 +254,8 @@ class Concept(Base):
         Index("idx_concepts_date_modification", "date_modification"),
         Index("idx_concepts_categorie_id", "categorie_id"),
         Index("idx_concepts_type_id", "type_id"),
-        Index(
-            "idx_concepts_fts",
-            func.to_tsvector(text("'french'"), nom + " " + enonce),
-            postgresql_using="gin",
-        ),
+        Index("idx_concepts_search_vector", "search_vector", postgresql_using="gin"),
+        Index("idx_concepts_nom_trgm", "nom", postgresql_using="gin", postgresql_ops={"nom": "gin_trgm_ops"}),
     )
 
 
@@ -262,7 +269,10 @@ class Alias(Base):
     # Relations
     concept: Mapped["Concept"] = relationship("Concept", back_populates="aliases")
 
-    __table_args__ = (Index("idx_aliases_concept_id", "concept_id"),)
+    __table_args__ = (
+        Index("idx_aliases_concept_id", "concept_id"),
+        Index("idx_aliases_alias_trgm", "alias", postgresql_using="gin", postgresql_ops={"alias": "gin_trgm_ops"}),
+    )
 
 
 class ForeignName(Base):
@@ -285,9 +295,8 @@ class ForeignName(Base):
 class Position(Base):
     __tablename__ = "positions"
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
-    vue: Mapped[VueLayout] = mapped_column(Enum(VueLayout, native_enum=False, length=100), nullable=False)
+    vue: Mapped[VueLayout] = mapped_column(Enum(VueLayout, native_enum=False, length=100), primary_key=True)
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True)
     x: Mapped[float] = mapped_column(Float, nullable=False)
     y: Mapped[float] = mapped_column(Float, nullable=False)
     z: Mapped[float] = mapped_column(Float, nullable=False)
@@ -296,11 +305,11 @@ class Position(Base):
     concept: Mapped["Concept"] = relationship("Concept", back_populates="positions")
 
     __table_args__ = (
-        UniqueConstraint("concept_id", "vue"),
         CheckConstraint(
-            "vue IN ('physique', 'grille', 'arbre', 'timeline', 'domaines')",
+            "vue IN ('physique', 'arbre', 'timeline', 'domaines')",
             name="chk_positions_vue",
         ),
+        Index("idx_positions_concept_id", "concept_id"),
     )
 
 
@@ -311,6 +320,7 @@ class Relation(Base):
     concept_source: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
     concept_cible: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), nullable=False)
     type_relation: Mapped[str] = mapped_column(Text, nullable=False)
+    relation_nature: Mapped[str] = mapped_column(String(20), nullable=False, server_default="deductive")
     date_relation: Mapped[Optional[datetime]] = mapped_column(DateTime)
     description: Mapped[Optional[str]] = mapped_column(Text)
 
@@ -326,6 +336,11 @@ class Relation(Base):
         CheckConstraint(
             "type_relation = ANY (ARRAY['utilise', 'implication', 'equivalence', 'reciproque'])",
             name="relations_type_relation_check",
+        ),
+        CheckConstraint(
+            "((type_relation = ANY (ARRAY['utilise', 'implication'])) AND relation_nature = 'deductive') "
+            "OR ((type_relation = ANY (ARRAY['equivalence', 'reciproque'])) AND relation_nature = 'horizontal')",
+            name="chk_relations_type_nature",
         ),
         CheckConstraint("concept_source <> concept_cible", name="chk_relations_no_self_loop"),
         UniqueConstraint("concept_source", "concept_cible", "type_relation", name="uq_relations_source_cible_type"),

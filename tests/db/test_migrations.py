@@ -13,8 +13,8 @@ from tests.conftest import TEST_DB_CONFIG
 ALEMBIC_TEST_SCHEMA = "alembic_test_schema"
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
-# Drift connu et documenté dans docs/specs/bdd-schema-postgresql.md (résolu en BDD-6).
-DOCUMENTED_INDEX_DRIFT = {"idx_concepts_fts"}
+# Drift connu : plus aucun drift toléré depuis BDD-6.
+DOCUMENTED_INDEX_DRIFT: set[str] = set()
 
 
 def _sync_test_db_url() -> str:
@@ -39,7 +39,7 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
         with engine.connect() as conn:
             conn.execute(text(f"DROP SCHEMA IF EXISTS {ALEMBIC_TEST_SCHEMA} CASCADE"))
             conn.execute(text(f"CREATE SCHEMA {ALEMBIC_TEST_SCHEMA}"))
-            conn.execute(text(f"SET search_path TO {ALEMBIC_TEST_SCHEMA}"))
+            conn.execute(text(f"SET search_path TO {ALEMBIC_TEST_SCHEMA}, public"))
             conn.commit()
 
             try:

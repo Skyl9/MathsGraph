@@ -110,7 +110,7 @@ async def test_recalculate_graph_layout(
 ):
     """
     Test la route POST /admin/recalculate-graph pour s'assurer qu'elle calcule
-    et sauvegarde bien les 4 dispositions physiques, grille, arbre et timeline.
+    et sauvegarde bien les 3 dispositions physique, arbre et timeline (sans grille).
     """
     headers = create_headers_token(setup_user_token_admin)
     response = await async_client.post("/admin/recalculate-graph", headers=headers)
@@ -127,9 +127,9 @@ async def test_recalculate_graph_layout(
     result = await db_session.execute(stmt)
     positions = result.scalars().all()
 
-    # Il doit y avoir les 4 vues calculées : grille, physique, arbre, timeline
+    # Il doit y avoir les 3 vues calculées : physique, arbre, timeline (grille est calculée côté client)
     vues = [pos.vue for pos in positions]
-    assert "grille" in vues
+    assert "grille" not in vues
     assert "physique" in vues
     assert "arbre" in vues
     assert "timeline" in vues

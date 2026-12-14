@@ -675,7 +675,11 @@ class ConceptService:
         ]
 
         await self.repo.delete_concept_relations(concept_id)
+        await self.repo.db.flush()
 
+        from app.services.relation_service import RelationService
+
+        rel_service = RelationService(self.repo.db)
         new_value_list = copy.deepcopy(new_value_raw)
         for r_data in new_value_list:
             src_id = (
@@ -687,10 +691,12 @@ class ConceptService:
                 r_data["concept_cible"]["id"] if isinstance(r_data["concept_cible"], dict) else r_data["concept_cible"]
             )
 
+            nature = await rel_service.ensure_no_deductive_cycle(src_id, tgt_id, r_data["type_relation"])
             new_rel = Relation(
                 concept_source=src_id,
                 concept_cible=tgt_id,
                 type_relation=r_data["type_relation"],
+                relation_nature=nature,
                 description=r_data.get("description"),
             )
             await self.repo.add(new_rel)

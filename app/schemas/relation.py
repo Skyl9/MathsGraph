@@ -2,6 +2,8 @@ from typing import Optional, Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.enums import RelationNature
+
 
 class RelationType(BaseModel):
     id: int = Field(..., description="L'identifiant unique de la relation", examples=[1, 2])
@@ -27,6 +29,11 @@ class RelationResponse(RelationType):
     concept_cible: ConceptRelation = Field(..., description="Le concept cible de la relation")
     type_relation: Literal["reciproque", "equivalence", "implication", "utilise"] = Field(
         ..., description="Le type de la relation", examples=["implication"]
+    )
+    relation_nature: RelationNature = Field(
+        RelationNature.deductive,
+        description="Nature ontologique de la relation (deductive ou horizontal)",
+        examples=["deductive"],
     )
 
     model_config = {
