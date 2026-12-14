@@ -144,6 +144,23 @@ class ConceptService:
             else None
         )
 
+        formalization_obj = concept_obj.formalization
+        formalization_summary = (
+            {
+                "maturity_level": formalization_obj.maturity_level,
+                "mathlib_identifier": formalization_obj.mathlib_identifier,
+                "doc_gen4_url": formalization_obj.doc_gen4_url,
+                "lean_toolchain": formalization_obj.lean_toolchain,
+                "mathlib_commit": formalization_obj.mathlib_commit,
+                "source_sha256": formalization_obj.source_sha256,
+                "axioms_used": formalization_obj.axioms_used,
+                "verified_at": formalization_obj.verified_at,
+                "updated_at": formalization_obj.updated_at,
+            }
+            if formalization_obj is not None
+            else None
+        )
+
         return {
             "id": concept_obj.id,
             "nom": concept_obj.nom,
@@ -184,6 +201,7 @@ class ConceptService:
                 for n in concept_obj.foreign_names
             ],
             "tags": tags if tags else None,
+            "formalization": formalization_summary,
         }
 
     async def rollback_history(self, concept_id: int, data: RollbackConcept) -> None:

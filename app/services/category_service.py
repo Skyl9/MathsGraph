@@ -7,6 +7,8 @@ from app.schemas import CreateData
 from app.schemas.categorie import CategorieBase, CategoryUpdate
 from app.db.models import Category
 from app.repositories.category_repository import CategoryRepository
+from app.repositories.entity_version_repository import EntityVersionRepository
+from app.schemas.enums import EntityVersionType
 from app.core.security import verify_admin_moderator
 
 logger = logging.getLogger(__name__)
@@ -15,6 +17,7 @@ logger = logging.getLogger(__name__)
 class CategoryService:
     def __init__(self, db: AsyncSession):
         self.repo = CategoryRepository(db)
+        self.version_repo = EntityVersionRepository(db)
 
     async def get_all_categories(self) -> list[CategorieBase]:
         categories = await self.repo.get_all()
@@ -54,8 +57,20 @@ class CategoryService:
         if not category:
             raise NotFoundException(detail=f"Category {id_category} not found")
 
-        setattr(category, field, data_dict["value"])
+        old_value = getattr(category, field)
+        new_value = data_dict["value"]
+        setattr(category, field, new_value)
         await self.repo.flush()
+        await self.version_repo.record_change(
+            entity_type=EntityVersionType.category.value,
+            entity_id=category.id,
+            field_modified=field,
+            old_value=old_value,
+            new_value=new_value,
+            current_user=current_user,
+            note=data_dict.get("note"),
+            summary=f"Modification de la catégorie '{category.nom}' ({field})",
+        )
 
         try:
             await invalidate_graph_cache()
@@ -74,6 +89,16 @@ class CategoryService:
 
         new_category = Category(nom=nom)
         await self.repo.add(new_category)
+        await self.version_repo.record_change(
+            entity_type=EntityVersionType.category.value,
+            entity_id=new_category.id,
+            field_modified="creation",
+            old_value=None,
+            new_value=nom,
+            current_user=current_user,
+            note="Création initiale",
+            summary=f"Création de la catégorie '{nom}'",
+        )
 
         try:
             await invalidate_graph_cache()

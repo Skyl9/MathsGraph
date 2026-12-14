@@ -33,6 +33,7 @@ class ConceptRepository:
                 selectinload(Concept.sources),
                 selectinload(Concept.tags),
                 selectinload(Concept.foreign_names),
+                joinedload(Concept.formalization),
                 selectinload(Concept.outgoing_relations).joinedload(Relation.target_concept),
                 selectinload(Concept.incoming_relations).joinedload(Relation.source_concept),
             )

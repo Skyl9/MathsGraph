@@ -1,6 +1,6 @@
 from .auth import User
 from .history import History
-from .concept import ConceptResponse, ConceptCreate, ConceptBase
+from .concept import ConceptResponse, ConceptCreate, ConceptBase, ConceptFormalizationSummary
 from .categorie import CategorieBase
 from .source import SourceResponse, SourceCreate, SourceBase
 from .relation import RelationResponse, RelationCreate, RelationType
@@ -31,6 +31,7 @@ __all__ = [
     "ConceptResponse",
     "ConceptCreate",
     "ConceptBase",
+    "ConceptFormalizationSummary",
     "CategorieBase",
     "SourceResponse",
     "SourceCreate",

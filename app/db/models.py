@@ -237,6 +237,9 @@ class Concept(Base):
     changesets: Mapped[List["Changeset"]] = relationship(
         "Changeset", back_populates="concept", cascade="all, delete-orphan"
     )
+    formalization: Mapped[Optional["ConceptFormalization"]] = relationship(
+        "ConceptFormalization", back_populates="concept", uselist=False, cascade="all, delete-orphan"
+    )
 
     # Relations (Self-referencing through Relation table)
     outgoing_relations: Mapped[List["Relation"]] = relationship(
@@ -600,6 +603,7 @@ class Changeset(Base):
     user: Mapped[Optional["User"]] = relationship("User", back_populates="changesets")
     mcp_token: Mapped[Optional["McpAgentToken"]] = relationship("McpAgentToken", back_populates="changesets")
     versions: Mapped[List["ConceptVersion"]] = relationship("ConceptVersion", back_populates="changeset")
+    entity_versions: Mapped[List["EntityVersion"]] = relationship("EntityVersion", back_populates="changeset")
 
     __table_args__ = (
         CheckConstraint("edit_source IN ('web', 'draft', 'mcp', 'rollback')", name="chk_changesets_edit_source"),
@@ -707,4 +711,70 @@ class ConceptDraft(Base):
         Index("idx_concept_drafts_user_status", "user_id", "status"),
         Index("idx_concept_drafts_concept_status", "concept_id", "status"),
         Index("idx_concept_drafts_mcp_token_id", "mcp_token_id"),
+    )
+
+
+class ConceptFormalization(Base):
+    __tablename__ = "concept_formalizations"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    concept_id: Mapped[int] = mapped_column(ForeignKey("concepts.id", ondelete="CASCADE"), unique=True, nullable=False)
+    maturity_level: Mapped[str] = mapped_column(String(30), nullable=False, server_default="none")
+    mathlib_identifier: Mapped[Optional[str]] = mapped_column(String(255))
+    doc_gen4_url: Mapped[Optional[str]] = mapped_column(Text)
+    lean_toolchain: Mapped[Optional[str]] = mapped_column(String(100))
+    mathlib_commit: Mapped[Optional[str]] = mapped_column(String(64))
+    lean_code: Mapped[Optional[str]] = mapped_column(Text)
+    source_sha256: Mapped[Optional[str]] = mapped_column(String(64))
+    compiler_output: Mapped[Optional[str]] = mapped_column(Text)
+    axioms_used: Mapped[Optional[list]] = mapped_column(JSONB)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    # Relations
+    concept: Mapped["Concept"] = relationship("Concept", back_populates="formalization")
+    updater: Mapped[Optional["User"]] = relationship("User", foreign_keys=[updated_by])
+
+    __table_args__ = (
+        CheckConstraint(
+            "maturity_level IN ('none', 'mathlib_linked', 'statement_formalized', 'proof_pending', 'proof_verified', 'proof_failed')",
+            name="chk_concept_formalizations_maturity_level",
+        ),
+        Index("idx_concept_formalizations_maturity_level", "maturity_level"),
+        Index("idx_concept_formalizations_mathlib_identifier", "mathlib_identifier"),
+    )
+
+
+class EntityVersion(Base):
+    __tablename__ = "entity_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    entity_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    changeset_id: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("changesets.id", ondelete="SET NULL"))
+    modified_by: Mapped[Optional[PyUUID]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    modified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    field_modified: Mapped[str] = mapped_column(String(50), nullable=False)
+    old_value: Mapped[Optional[str]] = mapped_column(Text)
+    new_value: Mapped[Optional[str]] = mapped_column(Text)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    is_rollback: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    note: Mapped[Optional[str]] = mapped_column(Text)
+
+    # Relations
+    changeset: Mapped[Optional["Changeset"]] = relationship("Changeset", back_populates="entity_versions")
+    modifier: Mapped[Optional["User"]] = relationship("User", foreign_keys=[modified_by])
+
+    __table_args__ = (
+        CheckConstraint(
+            "entity_type IN ('mathematicien', 'category')",
+            name="chk_entity_versions_entity_type",
+        ),
+        Index("idx_entity_versions_entity", "entity_type", "entity_id"),
+        Index("idx_entity_versions_changeset_id", "changeset_id"),
+        Index("idx_entity_versions_modified_by", "modified_by"),
+        Index("idx_entity_versions_modified_at", "modified_at"),
     )

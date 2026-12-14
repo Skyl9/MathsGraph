@@ -6,7 +6,9 @@ from app.schemas import CreateData
 from app.core.exceptions import ForbiddenException, ConflictException, NotFoundException
 from app.schemas.mathematicien import MathematicienUpdate
 from app.db.models import Mathematicien
+from app.repositories.entity_version_repository import EntityVersionRepository
 from app.repositories.mathematicien_repository import MathematicienRepository
+from app.schemas.enums import EntityVersionType
 from app.core.security import verify_admin_moderator
 
 logger = logging.getLogger(__name__)
@@ -15,6 +17,7 @@ logger = logging.getLogger(__name__)
 class MathematicienService:
     def __init__(self, db: AsyncSession):
         self.repo = MathematicienRepository(db)
+        self.version_repo = EntityVersionRepository(db)
 
     async def get_all_mathematicien_name(self):
         rows = await self.repo.get_all_names()
@@ -83,8 +86,19 @@ class MathematicienService:
         if field in {"birth_year", "death_year"}:
             value = None if value in (None, "") else int(value)
 
+        old_value = getattr(math, field)
         setattr(math, field, value)
         await self.repo.flush()
+        await self.version_repo.record_change(
+            entity_type=EntityVersionType.mathematicien.value,
+            entity_id=math.id,
+            field_modified=field,
+            old_value=old_value,
+            new_value=value,
+            current_user=current_user,
+            note=payload_dict.get("note"),
+            summary=f"Modification du mathématicien '{math.nom}' ({field})",
+        )
 
         try:
             await invalidate_graph_cache()
@@ -106,6 +120,16 @@ class MathematicienService:
 
         new_math = Mathematicien(nom=nom)
         await self.repo.add(new_math)
+        await self.version_repo.record_change(
+            entity_type=EntityVersionType.mathematicien.value,
+            entity_id=new_math.id,
+            field_modified="creation",
+            old_value=None,
+            new_value=nom,
+            current_user=current_user,
+            note="Création initiale",
+            summary=f"Création du mathématicien '{nom}'",
+        )
 
         try:
             await invalidate_graph_cache()

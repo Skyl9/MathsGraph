@@ -5,7 +5,7 @@ from datetime import datetime
 
 from typing import TYPE_CHECKING
 
-from .enums import YearPrecision
+from .enums import YearPrecision, FormalizationMaturityLevel
 
 if TYPE_CHECKING:
     from relation import RelationResponse
@@ -101,6 +101,48 @@ class ConceptName(BaseModel):
     id: int = Field(description="L'identifiant unique du concept.", examples=[42])
 
 
+class ConceptFormalizationSummary(BaseModel):
+    maturity_level: FormalizationMaturityLevel = Field(
+        default=FormalizationMaturityLevel.none,
+        description="Palier de formalisation Lean 4.",
+        examples=["proof_verified"],
+    )
+    mathlib_identifier: Optional[str] = Field(
+        default=None,
+        description="Identifiant qualifié dans Mathlib4.",
+        examples=["EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq"],
+    )
+    doc_gen4_url: Optional[str] = Field(
+        default=None,
+        description="URL vers la documentation doc-gen4.",
+    )
+    lean_toolchain: Optional[str] = Field(
+        default=None,
+        description="Toolchain Lean 4 utilisée pour la vérification.",
+        examples=["leanprover/lean4:v4.12.0"],
+    )
+    mathlib_commit: Optional[str] = Field(
+        default=None,
+        description="Commit Mathlib4 de référence.",
+    )
+    source_sha256: Optional[str] = Field(
+        default=None,
+        description="Condensat SHA-256 du code Lean 4 vérifié.",
+    )
+    axioms_used: Optional[List[str]] = Field(
+        default=None,
+        description="Axiomes Lean utilisés lors de la compilation.",
+    )
+    verified_at: Optional[datetime] = Field(
+        default=None,
+        description="Horodatage de la dernière vérification Lean 4 réussie.",
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        description="Horodatage de la dernière mise à jour de la formalisation.",
+    )
+
+
 class ConceptResponse(ConceptBase):
     id: int = Field(description="L'identifiant unique du concept.", examples=[42])
     mathematicien: Optional[Mathematicien] = Field(
@@ -124,6 +166,9 @@ class ConceptResponse(ConceptBase):
         default=None, description="La date de la dernière modification.", examples=["2026-06-25T14:30:00Z"]
     )
     tags: Optional[List["Tag"]] = Field(default=[], description="Les tags associés au concept.")
+    formalization: Optional[ConceptFormalizationSummary] = Field(
+        default=None, description="Résumé optionnel de la formalisation Lean 4."
+    )
 
     model_config = {
         "json_schema_extra": {

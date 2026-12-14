@@ -75,3 +75,8 @@ class MathematicienName(BaseModel):
 class MathematicienUpdate(BaseModel):
     field: str = Field(description="Le champ à mettre à jour.", examples=["biographie"])
     value: Any = Field(description="La nouvelle valeur du champ.", examples=["Nouvelle biographie détaillée"])
+    note: Optional[str] = Field(
+        default=None,
+        description="Note optionnelle justifiant la modification.",
+        examples=["Correction de la biographie"],
+    )

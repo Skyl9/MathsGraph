@@ -14,3 +14,8 @@ class CategorieBase(BaseModel):
 class CategoryUpdate(BaseModel):
     field: str = Field(description="Nom du champ à mettre à jour", examples=["nom"])
     value: Any = Field(description="Nouvelle valeur pour le champ", examples=["Nouvelle Algèbre"])
+    note: Optional[str] = Field(
+        default=None,
+        description="Note optionnelle justifiant la modification.",
+        examples=["Précision de l'intitulé"],
+    )
