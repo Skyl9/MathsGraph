@@ -1,6 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Changeset, EntityVersion
 from tests.utils import create_headers_token
 
 
@@ -21,14 +24,17 @@ async def test_get_one_category(async_client: AsyncClient, setup_test_categorie)
 
 
 @pytest.mark.asyncio
-async def test_update_category(async_client: AsyncClient, setup_test_categorie, setup_user_token_admin):
+async def test_update_category(
+    async_client: AsyncClient, db_session: AsyncSession, setup_test_categorie, setup_user_token_admin
+):
     """
-    Teste la route PATCH /category/{id_category} pour s'assurer qu'elle met à jour la catégorie.
+    Teste la route PATCH /categories/{id_category} et l'historisation dans `entity_versions` + `changesets`.
     """
     headers = create_headers_token(setup_user_token_admin)
     category_id = setup_test_categorie["id"]
+    original_name = setup_test_categorie["nom"]
     updated_name = "Updated Test Category"
-    update_data = {"field": "nom", "value": updated_name, "username": "admin_test"}
+    update_data = {"field": "nom", "value": updated_name, "note": "Renommage catégorie"}
 
     response = await async_client.patch(f"/categories/{category_id}", json=update_data, headers=headers)
     assert response.status_code == 200
@@ -41,6 +47,34 @@ async def test_update_category(async_client: AsyncClient, setup_test_categorie, 
     assert response.status_code == 200
     data = response.json()
     assert data["data"]["nom"] == updated_name
+
+    # Vérifier l'historique dans entity_versions et le changeset associé
+    versions = (
+        (
+            await db_session.execute(
+                select(EntityVersion).where(
+                    EntityVersion.entity_type == "category",
+                    EntityVersion.entity_id == category_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(versions) == 1
+    v = versions[0]
+    assert v.field_modified == "nom"
+    assert v.old_value == original_name
+    assert v.new_value == updated_name
+    assert v.version_number == 1
+    assert v.note == "Renommage catégorie"
+    assert v.modified_by is not None
+    assert v.changeset_id is not None
+
+    changeset = await db_session.get(Changeset, v.changeset_id)
+    assert changeset is not None
+    assert changeset.concept_id is None
+    assert changeset.edit_source == "web"
 
 
 @pytest.mark.asyncio

@@ -133,6 +133,12 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                     "idx_concept_drafts_user_status",
                     "idx_concept_drafts_concept_status",
                     "idx_concept_drafts_mcp_token_id",
+                    "idx_concept_formalizations_maturity_level",
+                    "idx_concept_formalizations_mathlib_identifier",
+                    "idx_entity_versions_entity",
+                    "idx_entity_versions_changeset_id",
+                    "idx_entity_versions_modified_by",
+                    "idx_entity_versions_modified_at",
                 }
                 existing_indexes = set(
                     conn.execute(
@@ -159,6 +165,22 @@ def test_alembic_upgrade_head_and_no_critical_drift() -> None:
                 assert "api_logs" not in existing_tables
                 assert "mcp_agent_tokens" in existing_tables
                 assert "changesets" in existing_tables
+                assert "concept_formalizations" in existing_tables
+                assert "entity_versions" in existing_tables
+
+                # Vérifier la réversibilité de la migration BDD-7 (downgrade e7f4a2b8c9d1 -> upgrade head)
+                command.downgrade(alembic_cfg, "e7f4a2b8c9d1")
+                tables_after_downgrade = set(
+                    conn.execute(
+                        text("SELECT tablename FROM pg_tables WHERE schemaname = :schema"),
+                        {"schema": ALEMBIC_TEST_SCHEMA},
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert "concept_formalizations" not in tables_after_downgrade
+                assert "entity_versions" not in tables_after_downgrade
+                command.upgrade(alembic_cfg, "head")
 
                 # Vérifier la réversibilité de la migration BDD-4 (downgrade 447206d9ec3f -> upgrade head)
                 command.downgrade(alembic_cfg, "447206d9ec3f")

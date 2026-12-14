@@ -1,10 +1,22 @@
+from datetime import datetime, timezone
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Concept, ConceptView, ForeignName, Relation, Tag, UserContribution, UserFavorite, concept_tags
+from app.db.models import (
+    Concept,
+    ConceptFormalization,
+    ConceptView,
+    ForeignName,
+    Relation,
+    Tag,
+    UserContribution,
+    UserFavorite,
+    concept_tags,
+)
 from app.services.relation_service import RelationService
 from tests.utils import create_headers_token
 
@@ -401,3 +413,79 @@ async def test_relations_and_favorites_constraints(
         with pytest.raises(IntegrityError):
             db_session.add(UserFavorite(user_id=user_id, concept_id=c1_id))
             await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_concept_formalization_tiers_exposure_and_cascade(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    setup_test_concept,
+    setup_test_user,
+):
+    """Vérifie la persistance des 4 paliers Lean 4, l'exposition dans GET /concepts/{id} et la cascade à la suppression."""
+    concept_id = setup_test_concept["id"]
+    user_id = setup_test_user["id"]
+
+    # Sans formalisation : le résumé doit être exposé à None
+    res_empty = await async_client.get(f"/concepts/{concept_id}")
+    assert res_empty.status_code == 200
+    assert res_empty.json()["data"]["formalization"] is None
+
+    # Création au palier 1 (mathlib_linked) puis transition sur les paliers suivants
+    formalization = ConceptFormalization(
+        concept_id=concept_id,
+        maturity_level="mathlib_linked",
+        mathlib_identifier="EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq",
+        doc_gen4_url="https://leanprover-community.github.io/mathlib4_docs/Mathlib/Geometry/Euclidean/Triangle.html",
+        updated_by=user_id,
+    )
+    db_session.add(formalization)
+    await db_session.flush()
+
+    for tier in ("statement_formalized", "proof_pending", "proof_verified"):
+        formalization.maturity_level = tier
+        if tier == "statement_formalized":
+            formalization.lean_toolchain = "leanprover/lean4:v4.12.0"
+            formalization.lean_code = "theorem pythagoras : True := by sorry"
+        elif tier == "proof_verified":
+            formalization.mathlib_commit = "a" * 40
+            formalization.lean_code = "theorem pythagoras : True := trivial"
+            formalization.source_sha256 = "b" * 64
+            formalization.axioms_used = ["propext"]
+            formalization.verified_at = datetime.now(timezone.utc)
+        await db_session.flush()
+
+    res_verified = await async_client.get(f"/concepts/{concept_id}")
+    assert res_verified.status_code == 200
+    f_data = res_verified.json()["data"]["formalization"]
+    assert f_data is not None
+    assert f_data["maturity_level"] == "proof_verified"
+    assert f_data["mathlib_identifier"] == "EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq"
+    assert f_data["doc_gen4_url"] is not None
+    assert f_data["lean_toolchain"] == "leanprover/lean4:v4.12.0"
+    assert f_data["source_sha256"] == "b" * 64
+    assert f_data["axioms_used"] == ["propext"]
+    assert f_data["verified_at"] is not None
+    assert "lean_code" not in f_data
+
+    # Contrainte CHECK sur maturity_level
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            formalization.maturity_level = "invalid_tier"
+            await db_session.flush()
+    await db_session.refresh(formalization)
+
+    # Contrainte UNIQUE sur concept_id
+    async with db_session.begin_nested():
+        with pytest.raises(IntegrityError):
+            db_session.add(ConceptFormalization(concept_id=concept_id, maturity_level="none"))
+            await db_session.flush()
+
+    # Cascade à la suppression du concept
+    await db_session.execute(delete(Concept).where(Concept.id == concept_id))
+    await db_session.flush()
+    db_session.expire_all()
+    assert (
+        await db_session.scalar(select(ConceptFormalization).where(ConceptFormalization.concept_id == concept_id))
+        is None
+    )
