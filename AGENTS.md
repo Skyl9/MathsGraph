@@ -91,8 +91,8 @@ L'agent ne doit **JAMAIS** exécuter `git commit` ou `git push` sans accord expl
 - En itération, lancer d'abord le test ou contrôle ciblé ; exécuter `scripts/verify.py` avant de proposer le commit final.
 - Si `>= 2` inconnus techniques subsistent (schéma BDD, migration Alembic, contrat API Front/Back, auth cross-origin), lever les doutes avant d'écrire du code.
 
-### 7. Isolation `Portfolio_Obsidian`
-Ne jamais écrire dans `Portfolio_Obsidian/`. Le suivi des tickets MathGraph se fait exclusivement dans `../mathgraph_obsidian/` via le skill `obsidian-vault`.
+### 7. Suivi Obsidian
+Le suivi des tickets MathGraph se fait exclusivement dans `../mathgraph_obsidian/` (ouvrir la session à la racine `MathGraph/` pour utiliser le skill `mathgraph-obsidian`).
 <!-- CANONICAL:END:regles_ingenierie -->
 
 <!-- CANONICAL:START:architecture_points_cles -->
@@ -117,17 +117,9 @@ Ne jamais écrire dans `Portfolio_Obsidian/`. Le suivi des tickets MathGraph se 
 
 Consulter le `SKILL.md` correspondant avant d'exécuter la tâche associée.
 
-### Gouvernance, Git & Suivi
-- `.agents/skills/proposer-commits/SKILL.md` — découpage atomique et propositions Conventional Commits v1.0.0 en français (zéro commit autonome).
-- `.agents/skills/obsidian-vault/SKILL.md` — gestion du Kanban `../mathgraph_obsidian/Avancement du projet.md` et des tickets.
 - `.agents/skills/contrat-api-railway/SKILL.md` — synchronisation du contrat Front ↔ Back (`api.ts` / `ApiTypes`) et checklist déploiement Railway.
-
-### Développement, Tests & Audit Backend
-- `.agents/skills/create-endpoints/SKILL.md` — création de routes/services/repositories FastAPI.
 - `.agents/skills/generate-api-tests/SKILL.md` — génération de tests d'intégration `pytest` / `httpx`.
-- `.agents/skills/proactive-type-sync/SKILL.md` — alignement des schémas Pydantic et types TypeScript.
-- `.agents/skills/proactive-security-guard/SKILL.md` — revue sécurité (auth, SQL, CORS, headers).
-- `.agents/skills/proactive-doc-updater/SKILL.md` — mise à jour de la documentation technique.
-- `.agents/skills/audit/` — audits thématiques du backend.
-- `.agents/skills/create-skills/SKILL.md`, `.agents/skills/professeur-pedagogue/SKILL.md`, `.agents/skills/synthese/SKILL.md`.
+- `.agents/skills/proposer-commits/SKILL.md` — découpage atomique et propositions Conventional Commits v1.0.0 en français (zéro commit autonome).
+
+*(Le cadrage SDD et le suivi Kanban Obsidian vivent à la racine `../` : `wayfinder`, `grill-with-docs`, `to-spec`, `to-tickets`, `triage` et `mathgraph-obsidian`.)*
 <!-- CANONICAL:END:catalogue_skills -->

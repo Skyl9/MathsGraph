@@ -2,7 +2,7 @@
 """Synchronise et vérifie l'intégrité des adaptateurs d'instructions agents.
 
 Projette de manière déterministe les fragments canoniques (`.agents/instructions/*.md`)
-vers `AGENTS.md`, `CLAUDE.md` et `GEMINI.md` via les balises :
+vers `AGENTS.md` via les balises :
     <!-- CANONICAL:START:<nom_bloc> -->
     ...
     <!-- CANONICAL:END:<nom_bloc> -->
@@ -41,18 +41,6 @@ TARGET_ADAPTERS: tuple[TargetAdapter, ...] = (
         path="AGENTS.md",
         title="# AGENTS.md — MathGraph Backend (FastAPI)",
         intro="Référence multi-agents et guide opérationnel canonique pour le dépôt `mathgraph_backend`.",
-        expected_blocks=("commandes", "regles_ingenierie", "architecture_points_cles", "catalogue_skills"),
-    ),
-    TargetAdapter(
-        path="CLAUDE.md",
-        title="# CLAUDE.md — MathGraph Backend (FastAPI)",
-        intro="Instructions canoniques pour Anthropic Claude Code sur le dépôt `mathgraph_backend`.",
-        expected_blocks=("commandes", "regles_ingenierie", "architecture_points_cles", "catalogue_skills"),
-    ),
-    TargetAdapter(
-        path="GEMINI.md",
-        title="# GEMINI.md — MathGraph Backend (FastAPI)",
-        intro="Contexte et règles canoniques pour Gemini / Antigravity sur le dépôt `mathgraph_backend`.",
         expected_blocks=("commandes", "regles_ingenierie", "architecture_points_cles", "catalogue_skills"),
     ),
 )
