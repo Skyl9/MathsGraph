@@ -15,7 +15,7 @@ Prépare un découpage propre des modifications locales sans **jamais** exécute
 
 ## 1. Inspection en lecture seule
 1. Lancer `git status --short` et `git diff --stat` (et `git diff --cached --stat` si des fichiers sont déjà stagés).
-2. Ne jamais mélanger des travaux hors périmètre déjà présents dans l'arbre de travail ; bannir `git add .` et `git add -A` sans chemin ciblé.
+2. Ne jamais mélanger des travaux hors périmètre déjà présents dans l'arbre de travail ; bannir `git add .` et `git add -A` sans chemin ciblé. Si un même fichier mélange deux intentions distinctes, renvoyer vers `git-advanced` (`stage_hunks.py`) pour un staging par hunk ou par ligne.
 3. Si le projet possède un sous-dépôt indépendant (ex. `*_obsidian/`), le signaler séparément sans le mélanger au dépôt principal.
 
 ## 2. Règles de découpage
