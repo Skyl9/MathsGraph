@@ -1,36 +1,33 @@
 ---
 name: proposer-commits
-description: Analyse les modifications de l'arbre Git et propose un découpage en commits atomiques au format Conventional Commits v1.0.0 en français sans jamais committer sans accord explicite. Use when code changes are complete, before ending a turn with modified git files, or when asked to "proposer les commits", "commit", "messages de commit", "préparer le commit".
+description: >-
+  Analyse l'arbre Git local et propose un découpage en commits atomiques Conventional
+  Commits en français (commandes git add ciblées + git commit prêtes à valider, jamais
+  exécutées sans accord). Use when the user asks to "proposer des commits", "préparer
+  les commits", "découper mes changements", or at the end of a coding task modifying Git.
+  When NOT to use: Do not use to resolve merge conflicts (use resolving-merge-conflicts)
+  or to run a code review (use code-review).
 ---
 
-# Proposer des Commits Atomiques (Conventional Commits)
+# 📦 Proposer Commits — Découpage Atomique (Conventional Commits FR)
 
-Ce skill encadre la fin de toute intervention modifiant l'arbre Git de MathGraph. Il interdit tout commit autonome non sollicité et formule des propositions conformes à **Conventional Commits v1.0.0 en français**.
+Prépare un découpage propre des modifications locales sans **jamais** exécuter `git commit` ni `git push` sans validation explicite de l'utilisateur.
 
-## Règle d'Or : Aucun Commit Sans Accord Explicite
-- **Interdiction formelle** : l'agent ne doit JAMAIS exécuter `git commit` ou `git push` sans confirmation explicite préalable de l'utilisateur.
-- **Validation** : inspecter `git status` et `git diff`, vérifier que la porte de vérification (`scripts/verify.py` ou `npm run verify`) est au vert, puis proposer des commits atomiques avec la liste exacte des fichiers cibles.
-- **Topologie Multi-Dépôts** : `mathgraph_backend/`, `maths_graph_typescript/` et `mathgraph_obsidian/` sont trois dépôts Git indépendants. Ne jamais mélanger des fichiers de dépôts différents et formuler une proposition dédiée par dépôt modifié (en précisant `git -C <depot> ...`).
+## 1. Inspection en lecture seule
+1. Lancer `git status --short` et `git diff --stat` (et `git diff --cached --stat` si des fichiers sont déjà stagés).
+2. Ne jamais mélanger des travaux hors périmètre déjà présents dans l'arbre de travail ; bannir `git add .` et `git add -A` sans chemin ciblé.
+3. Si le projet possède un sous-dépôt indépendant (ex. `*_obsidian/`), le signaler séparément sans le mélanger au dépôt principal.
 
-## Découpage Atomique
-1. **Un commit par préoccupation** : séparer `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`, `build:`, `ci:`.
-2. **Ciblage strict** : lister explicitement les fichiers dans `git add <fichiers>` ; ne jamais utiliser `git add .` ni `git add -A`.
-3. **Contrôle des modes** : vérifier `git diff --summary` pour éviter les changements de permissions involontaires.
+## 2. Règles de découpage
+- **1 commit = 1 intention logique cohérente** (ex. `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`).
+- Format **Conventional Commits v1.0.0 en français** : `<type>(<scope>): <résumé impératif concis>`.
+- Vérifier avant de proposer qu'aucun fichier parasite (`.DS_Store`, secrets, fichiers temporaires) n'est inclus et que la commande de vérification du projet (voir `AGENTS.md` du dépôt courant) est verte.
 
-## Formalisme Conventional Commits v1.0.0 (Français)
-- Format : `<type>(<scope>): <description courte à l'impératif présent, sans majuscule initiale ni point final>`
-- Corps détaillé en puces expliquant le *pourquoi* et les changements structurants (lignes <= 100 caractères recommandées, max 250).
-- Scopes backend utiles : `(api)`, `(auth)`, `(db)`, `(deploy)`, `(ia)`, `(scripts)`, `(docs)`.
+## 3. Restitution attendue
+Pour chaque commit proposé, présenter :
+1. Le titre Conventional Commits et la liste exacte des fichiers inclus.
+2. Les commandes exactes `git add -- <fichiers>` + `git commit -m "..."` prêtes à exécuter après accord.
 
-## Format de Présentation Attendu
-Pour chaque commit suggéré :
-```markdown
-### Commit [N] (`<depot>`) : `<type>(<scope>): <description>`
-- **Fichiers :** `fichier1`, `fichier2`
-- **Commande suggérée :**
-  ```bash
-  git -C <depot> add fichier1 fichier2
-  git -C <depot> commit -m "<type>(<scope>): <description>" -m "<corps>"
-  ```
-```
-Terminer en demandant : *« Souhaites-tu que j'exécute ce(s) commit(s) ou veux-tu ajuster les messages ou le découpage ? »*
+## ⛔ Ne PAS utiliser ce skill si...
+- Il faut résoudre des conflits de fusion/rebase → utiliser `resolving-merge-conflicts`.
+- L'utilisateur demande une revue qualité du diff → utiliser `code-review`.
