@@ -8,6 +8,15 @@ from app.db.models import User, PasswordResetToken, UserSession
 from tests.constants import TEST_USER_EMAIL, TEST_PASSWORD, TEST_USER_NAME
 
 
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def disable_analytics_database_for_auth_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Évite que le middleware ouvre une session hors de la base de test dédiée."""
+    monkeypatch.setattr("app.main.upsert_api_metric_daily", AsyncMock())
+
+
 @pytest.mark.asyncio
 async def test_register(async_client: pytest.fixture, db_session: AsyncSession):
     user_data = {"email": TEST_USER_EMAIL, "password": TEST_PASSWORD, "username": TEST_USER_NAME}
@@ -93,6 +102,10 @@ async def test_request_password_token(mock_send, async_client, db_session: Async
 
     # Vérifier que aiosmtplib.send a été appelé une fois
     assert mock_send.called
+    message = mock_send.await_args.args[0]
+    assert message["To"] == TEST_USER_EMAIL
+    body = message.get_payload()[0].get_payload(decode=True).decode("utf-8")
+    assert "reset-password-verification/" in body
 
 
 @pytest.mark.asyncio

@@ -12,6 +12,9 @@ from app.schemas.auth import UserCreate, PasswordResetConfirmSchema
 from app.core.exceptions import ConflictException, AuthenticationException
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_register_user_success(db_session: AsyncSession):
     service = AuthService(db_session)

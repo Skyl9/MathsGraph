@@ -2,23 +2,22 @@ import datetime
 import logging
 import uuid
 from logging.config import dictConfig
+from typing import Literal
 
 import pytest
 import pytest_asyncio
-from fastapi import Response
-from fastapi.security import OAuth2PasswordRequestForm
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
 from app.core.redis_client import redis_db
 from app.core.config import settings
-from app.core.security import get_password_hash
+from app.core.security import create_access_token, get_password_hash
 from app.db.database import get_db
-from app.db.models import Base
+from app.db.models import Base, User
 from app.main import app
-from app.services.auth_service import AuthService
 from app.services.comments_service import CommentsService
+from app.schemas.TokenType import TokenPayload
 from tests.constants import TEST_PASSWORD, TEST_USER_NAME, TEST_USER_EMAIL, ADMIN_USER_NAME, ADMIN_EMAIL, ADMIN_PASSWORD
 
 
@@ -35,6 +34,7 @@ TEST_SQLALCHEMY_URL = (
 )
 test_engine = create_async_engine(TEST_SQLALCHEMY_URL, echo=False)
 TestSessionLocal = async_sessionmaker(bind=test_engine, class_=AsyncSession, expire_on_commit=False)
+_test_schema_initialized = False
 
 
 @pytest_asyncio.fixture
@@ -53,24 +53,32 @@ async def isolate_concept_cache():
         await redis_db.delete(key)
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def setup_test_schema():
+@pytest_asyncio.fixture(autouse=True)
+async def setup_test_schema(request: pytest.FixtureRequest):
     """
-    S'assure que la structure de la base de données de test est parfaitement
-    identique à models.py en créant les tables manquantes à la volée.
+    Initialise le schéma public pour les tests qui utilisent PostgreSQL.
+
+    Les tests marqués `unit` restent indépendants de la base et peuvent être lancés
+    avec `pytest -m unit` sans se connecter ni modifier le schéma de test.
     """
+    global _test_schema_initialized
+    if request.node.get_closest_marker("unit") or _test_schema_initialized:
+        return
+
     async with test_engine.begin() as conn:
-        # Nettoyage brutal et total du schéma pour s'assurer que create_all recrée bien toutes les tables avec les nouvelles colonnes
         await conn.execute(text("DROP SCHEMA public CASCADE;"))
         await conn.execute(text("CREATE SCHEMA public;"))
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm;"))
-        # run_sync permet d'exécuter une méthode synchrone (create_all) dans le moteur async
         await conn.run_sync(Base.metadata.create_all)
+    _test_schema_initialized = True
 
 
 @pytest_asyncio.fixture(scope="function")
-async def db_session():
+async def db_session(request: pytest.FixtureRequest):
     """Fournit une session SQLAlchemy asynchrone isolée par transaction (ROLLBACK)."""
+    if request.node.get_closest_marker("unit"):
+        pytest.fail("Un test marqué `unit` ne peut pas utiliser la fixture `db_session`.")
+
     conn = await test_engine.connect()
     trans = await conn.begin()
 
@@ -156,24 +164,60 @@ def setup_test_logging():
     logging.info("Configuration de logging réinitialisée après la session de tests.")
 
 
-@pytest_asyncio.fixture(scope="function")
-async def setup_test_user(db_session: AsyncSession):
-    password_hash = get_password_hash(TEST_PASSWORD)
-    result = await db_session.execute(
-        text(
-            "INSERT INTO users (id, username, email, password_hash, is_active, role) VALUES (:id, :username, :email, :password_hash, :is_active, :role) RETURNING *"
-        ),
-        {
-            "id": uuid.uuid4(),
-            "username": TEST_USER_NAME,
-            "email": TEST_USER_EMAIL,
-            "password_hash": password_hash,
-            "is_active": True,
-            "role": "user",
-        },
-    )
-    await db_session.commit()
-    yield dict(result.mappings().first())
+@pytest.fixture(scope="session")
+def password_hashes() -> dict[str, str]:
+    """Prépare un hachage bcrypt fixe par mot de passe de test pour la session."""
+    return {password: get_password_hash(password) for password in {TEST_PASSWORD, ADMIN_PASSWORD}}
+
+
+@pytest_asyncio.fixture
+async def user_factory(db_session: AsyncSession, password_hashes: dict[str, str]):
+    """Crée des utilisateurs isolés avec le rôle et les identifiants demandés."""
+
+    async def create_user(
+        *,
+        username: str | None = None,
+        email: str | None = None,
+        password: str = TEST_PASSWORD,
+        role: Literal["admin", "moderator", "user"] = "user",
+    ) -> User:
+        suffix = uuid.uuid4().hex
+        user = User(
+            id=uuid.uuid4(),
+            username=username or f"test-{suffix}",
+            email=email or f"{suffix}@example.com",
+            password_hash=password_hashes.get(password) or get_password_hash(password),
+            is_active=True,
+            role=role,
+        )
+        db_session.add(user)
+        await db_session.flush()
+        return user
+
+    return create_user
+
+
+@pytest_asyncio.fixture
+async def setup_test_user(user_factory):
+    user = await user_factory(username=TEST_USER_NAME, email=TEST_USER_EMAIL)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "password_hash": user.password_hash,
+        "is_active": user.is_active,
+        "role": user.role,
+    }
+
+
+@pytest_asyncio.fixture
+async def admin_user(user_factory):
+    return await user_factory(username=ADMIN_USER_NAME, email=ADMIN_EMAIL, password=ADMIN_PASSWORD, role="admin")
+
+
+@pytest_asyncio.fixture
+async def moderator_user(user_factory):
+    return await user_factory(role="moderator")
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -490,31 +534,11 @@ async def setup_fav_user(db_session: AsyncSession, setup_test_user, setup_test_c
     yield dict(result.mappings().first())
 
 
-@pytest_asyncio.fixture(scope="function")
-async def setup_user_token_admin(db_session: AsyncSession):
-    password_hash = get_password_hash(ADMIN_PASSWORD)
-
-    await db_session.execute(
-        text(
-            "INSERT INTO users (id, username, email, password_hash, is_active, role) VALUES (:id, :username, :email, :password_hash, :is_active, :role)"
-        ),
-        {
-            "id": uuid.uuid4(),
-            "username": ADMIN_USER_NAME,
-            "email": ADMIN_EMAIL,
-            "password_hash": password_hash,
-            "is_active": True,
-            "role": "admin",
-        },
+@pytest_asyncio.fixture
+async def setup_user_token_admin(admin_user):
+    """Fournit un jeton signé sans répéter la vérification bcrypt dans chaque test API."""
+    token = create_access_token(
+        TokenPayload(sub=admin_user.username, id=admin_user.id, role=admin_user.role, jti=uuid.uuid4()),
+        expires_delta=datetime.timedelta(minutes=15),
     )
-    await db_session.commit()
-
-    login_data = {"username": ADMIN_USER_NAME, "password": ADMIN_PASSWORD}
-
-    dummy_response = Response()
-
-    tokenJson = await AuthService(db_session).login_for_access_token(
-        OAuth2PasswordRequestForm(username=login_data["username"], password=login_data["password"]),
-        response=dummy_response,
-    )
-    yield tokenJson
+    return {"access_token": token, "token_type": "bearer"}
