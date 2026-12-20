@@ -28,6 +28,11 @@ jobs:
         image: redis:7
         ports:
           - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
     - uses: actions/checkout@v7
@@ -68,12 +73,15 @@ jobs:
     - name: Run Mypy
       run: uv run mypy app/
 
-    - name: Run Pytest
-      env:
-        DB_USER: postgres
-        DB_PASSWORD: password
-        DB_NAME: test_fastapi_db
-        DB_HOST: 127.0.0.1
-        DB_PORT: 5432
+    - name: Verify formalization cache with Redis
       run: |
-        uv run pytest tests/
+        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv
+        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv
+
+    - name: Run Pytest
+      run: uv run pytest tests/ --durations=15
+
+    - name: Verify formalization cache without Redis
+      env:
+        REDIS_URL: ""
+      run: uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv

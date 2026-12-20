@@ -126,7 +126,11 @@ async def test_get_editable_fields_options_success(
 
 @pytest.mark.asyncio
 async def test_update_concept_simple_field_success(
-    async_client: AsyncClient, setup_full_test_concept, setup_test_user, setup_user_token_admin
+    async_client: AsyncClient,
+    setup_full_test_concept,
+    setup_test_user,
+    setup_user_token_admin,
+    isolate_concept_cache,
 ):
     """
     Teste la mise à jour réussie d'un champ simple (e.g., 'nom').
@@ -135,6 +139,7 @@ async def test_update_concept_simple_field_success(
     headers = create_headers_token(setup_user_token_admin)
 
     concept_id = setup_full_test_concept["concept"]["id"]
+    await isolate_concept_cache(concept_id)
     updated_name = "New Updated Concept Name"
     update_data = {
         "field": "nom",
@@ -157,6 +162,7 @@ async def test_update_concept_simple_field_success(
     get_data = get_response.json()
 
     assert get_data["success"] is True
+    assert get_data["meta"]["source"] == "db"
     assert get_data["data"]["nom"] == updated_name
 
     # Vérifier qu'une entrée d'historique a été créée
@@ -423,14 +429,17 @@ async def test_concept_formalization_tiers_exposure_and_cascade(
     db_session: AsyncSession,
     setup_test_concept,
     setup_test_user,
+    isolate_concept_cache,
 ):
     """Vérifie la persistance des 4 paliers Lean 4, l'exposition dans GET /concepts/{id} et la cascade à la suppression."""
     concept_id = setup_test_concept["id"]
     user_id = setup_test_user["id"]
+    await isolate_concept_cache(concept_id)
 
     # Sans formalisation : le résumé doit être exposé à None
     res_empty = await async_client.get(f"/concepts/{concept_id}")
     assert res_empty.status_code == 200
+    assert res_empty.json()["meta"]["source"] == "db"
     assert res_empty.json()["data"]["formalization"] is None
 
     # Création au palier 1 (mathlib_linked) puis transition sur les paliers suivants
@@ -443,6 +452,22 @@ async def test_concept_formalization_tiers_exposure_and_cascade(
     )
     db_session.add(formalization)
     await db_session.flush()
+    # L'écriture directe ne passe pas par le service qui invalide le cache après commit.
+    await isolate_concept_cache(concept_id)
+
+    sql_tier = await db_session.scalar(
+        select(ConceptFormalization.maturity_level).where(ConceptFormalization.concept_id == concept_id)
+    )
+    assert sql_tier == "mathlib_linked"
+    response = await async_client.get(f"/concepts/{concept_id}")
+    assert response.status_code == 200
+    assert response.json()["meta"]["source"] == "db"
+    formalization_data = response.json()["data"]["formalization"]
+    assert formalization_data is not None
+    assert formalization_data["maturity_level"] == "mathlib_linked"
+    assert formalization_data["mathlib_identifier"] == "EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq"
+    assert formalization_data["doc_gen4_url"] is not None
+    assert "lean_code" not in formalization_data
 
     for tier in ("statement_formalized", "proof_pending", "proof_verified"):
         formalization.maturity_level = tier
@@ -456,19 +481,28 @@ async def test_concept_formalization_tiers_exposure_and_cascade(
             formalization.axioms_used = ["propext"]
             formalization.verified_at = datetime.now(timezone.utc)
         await db_session.flush()
+        # La fixture modifie directement la ligne SQL, donc seule sa clé est purgée.
+        await isolate_concept_cache(concept_id)
 
-    res_verified = await async_client.get(f"/concepts/{concept_id}")
-    assert res_verified.status_code == 200
-    f_data = res_verified.json()["data"]["formalization"]
-    assert f_data is not None
-    assert f_data["maturity_level"] == "proof_verified"
-    assert f_data["mathlib_identifier"] == "EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq"
-    assert f_data["doc_gen4_url"] is not None
-    assert f_data["lean_toolchain"] == "leanprover/lean4:v4.12.0"
-    assert f_data["source_sha256"] == "b" * 64
-    assert f_data["axioms_used"] == ["propext"]
-    assert f_data["verified_at"] is not None
-    assert "lean_code" not in f_data
+        sql_tier = await db_session.scalar(
+            select(ConceptFormalization.maturity_level).where(ConceptFormalization.concept_id == concept_id)
+        )
+        assert sql_tier == tier
+
+        response = await async_client.get(f"/concepts/{concept_id}")
+        assert response.status_code == 200
+        assert response.json()["meta"]["source"] == "db"
+        f_data = response.json()["data"]["formalization"]
+        assert f_data is not None
+        assert f_data["maturity_level"] == tier
+        assert f_data["mathlib_identifier"] == "EuclideanGeometry.dist_sq_eq_dist_sq_add_dist_sq"
+        assert f_data["doc_gen4_url"] is not None
+        assert "lean_code" not in f_data
+        assert f_data["lean_toolchain"] == "leanprover/lean4:v4.12.0"
+        if tier == "proof_verified":
+            assert f_data["source_sha256"] == "b" * 64
+            assert f_data["axioms_used"] == ["propext"]
+            assert f_data["verified_at"] is not None
 
     # Contrainte CHECK sur maturity_level
     async with db_session.begin_nested():

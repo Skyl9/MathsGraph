@@ -11,6 +11,7 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
+from app.core.redis_client import redis_db
 from app.core.config import settings
 from app.core.security import get_password_hash
 from app.db.database import get_db
@@ -34,6 +35,22 @@ TEST_SQLALCHEMY_URL = (
 )
 test_engine = create_async_engine(TEST_SQLALCHEMY_URL, echo=False)
 TestSessionLocal = async_sessionmaker(bind=test_engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest_asyncio.fixture
+async def isolate_concept_cache():
+    """Nettoie uniquement les clés de cache des concepts utilisées par ce test."""
+    cache_keys: set[str] = set()
+
+    async def isolate(concept_id: int) -> None:
+        key = f"mathgraph:concept:{concept_id}"
+        cache_keys.add(key)
+        await redis_db.delete(key)
+
+    yield isolate
+
+    for key in cache_keys:
+        await redis_db.delete(key)
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
