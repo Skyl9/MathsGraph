@@ -8,6 +8,9 @@ from app.db.models import Changeset, EntityVersion, Mathematicien
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_add_mathematicien_success(async_client: AsyncClient, db_session: AsyncSession, setup_user_token_admin):
     """

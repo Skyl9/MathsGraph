@@ -7,7 +7,85 @@ on:
     branches: [ "master" ]
 
 jobs:
-  test:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up uv and Python 3.13
+      uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.13"
+        enable-cache: true
+
+    - name: Install dependencies
+      run: uv sync --locked --all-extras --dev
+
+    - name: Verify agent instructions drift
+      run: uv run python scripts/sync_agent_instructions.py --check
+
+    - name: Run Ruff Linting
+      run: |
+        uv run ruff check .
+        uv run ruff format --check .
+
+    - name: Run Mypy
+      run: uv run mypy app/
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up uv and Python 3.13
+      uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.13"
+        enable-cache: true
+
+    - name: Install dependencies
+      run: uv sync --locked --all-extras --dev
+
+    - name: Create minimal .env for settings
+      run: |
+        echo "ENVIRONMENT=test" > .env
+        echo "SECRET_KEY=test_secret_key" >> .env
+        echo "PASSWORD_SALT=test_salt" >> .env
+        echo "ALGORITHM=HS256" >> .env
+
+    - name: Verify unit and integration markers are disjoint and exhaustive
+      run: |
+        uv run python - <<'PY'
+        import subprocess, sys
+        def collect(extra):
+            out = subprocess.check_output(["uv", "run", "pytest", "--collect-only", "-q", "--no-cov", *extra], text=True)
+            return {line.strip() for line in out.splitlines() if "::" in line and not line.startswith("=")}
+        all_t = collect([])
+        unit_t = collect(["-m", "unit"])
+        int_t = collect(["-m", "integration"])
+        missing = sorted(all_t - unit_t - int_t)
+        both = sorted(unit_t & int_t)
+        print(f"total={len(all_t)} unit={len(unit_t)} integration={len(int_t)} missing={len(missing)} both={len(both)}")
+        if missing:
+            print("MISSING:", missing)
+        if both:
+            print("BOTH:", both)
+        sys.exit(1 if missing or both else 0)
+        PY
+
+    - name: Run Unit Tests
+      env:
+        COVERAGE_FILE: .coverage.unit
+      run: uv run pytest -m unit --cov=app --cov-report= --durations=10
+
+    - name: Upload unit coverage
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-unit
+        path: .coverage.unit
+        if-no-files-found: error
+
+  integration:
     runs-on: ubuntu-latest
 
     services:
@@ -36,7 +114,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
-    
+
     - name: Set up uv and Python 3.13
       uses: astral-sh/setup-uv@v7
       with:
@@ -65,23 +143,68 @@ jobs:
         echo "SMTP_PASSWORD=test_password" >> .env
         echo "REDIS_URL=redis://127.0.0.1:6379" >> .env
 
-    - name: Run Ruff Linting
-      run: |
-        uv run ruff check .
-        uv run ruff format --check .
-
-    - name: Run Mypy
-      run: uv run mypy app/
-
     - name: Verify formalization cache with Redis
       run: |
-        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv
-        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv
+        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv --no-cov
+        uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv --no-cov
 
-    - name: Run Pytest
-      run: uv run pytest tests/ --durations=15
+    - name: Run Integration Tests
+      env:
+        COVERAGE_FILE: .coverage.integration
+      run: uv run pytest -m integration --cov=app --cov-report= --durations=15
 
     - name: Verify formalization cache without Redis
       env:
         REDIS_URL: ""
-      run: uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv
+      run: uv run pytest tests/test_api/test_api_concept_routes.py -k formalization -vv --no-cov
+
+    - name: Upload integration coverage
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-integration
+        path: .coverage.integration
+        if-no-files-found: error
+
+  test:
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [quality, unit, integration]
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Verify required jobs succeeded
+      run: |
+        echo "quality=${{ needs.quality.result }}"
+        echo "unit=${{ needs.unit.result }}"
+        echo "integration=${{ needs.integration.result }}"
+        test "${{ needs.quality.result }}" = "success"
+        test "${{ needs.unit.result }}" = "success"
+        test "${{ needs.integration.result }}" = "success"
+
+    - name: Set up uv and Python 3.13
+      uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.13"
+        enable-cache: true
+
+    - name: Install dependencies
+      run: uv sync --locked --all-extras --dev
+
+    - name: Download unit coverage
+      uses: actions/download-artifact@v4
+      with:
+        name: coverage-unit
+        path: coverage-artifacts
+
+    - name: Download integration coverage
+      uses: actions/download-artifact@v4
+      with:
+        name: coverage-integration
+        path: coverage-artifacts
+
+    - name: Combine coverage and report
+      run: |
+        test -f coverage-artifacts/.coverage.unit
+        test -f coverage-artifacts/.coverage.integration
+        uv run coverage combine coverage-artifacts/.coverage.unit coverage-artifacts/.coverage.integration
+        uv run coverage report --show-missing

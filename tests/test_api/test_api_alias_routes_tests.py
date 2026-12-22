@@ -4,6 +4,9 @@ from httpx import AsyncClient
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 # La fixture 'async_client' doit être définie dans votre conftest.py
 # La fixture 'setup_test_concept' est nécessaire pour avoir un concept_id valide
 # pour associer l'alias. Assurez-vous qu'elle est définie dans conftest.py,

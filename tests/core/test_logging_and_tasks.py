@@ -10,6 +10,9 @@ from app.core import tasks
 from app.core.logging_config import MaxLevelFilter, setup_logging
 
 
+pytestmark = pytest.mark.unit
+
+
 def test_max_level_filter():
     filt = MaxLevelFilter(max_level=logging.WARNING)
     info_record = logging.LogRecord("test", logging.INFO, __file__, 1, "info", (), None)

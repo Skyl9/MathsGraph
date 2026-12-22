@@ -7,6 +7,9 @@ from app.db.models import Source, concepts_sources
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_create_source_success(
     async_client: AsyncClient, setup_test_concept: dict, db_session: AsyncSession, setup_user_token_admin

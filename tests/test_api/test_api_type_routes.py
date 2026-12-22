@@ -6,6 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_get_type_success(async_client: httpx.AsyncClient, setup_test_type):
     type_id = setup_test_type["id"]

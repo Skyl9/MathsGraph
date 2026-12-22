@@ -7,6 +7,9 @@ from app.db.models import concept_tags
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_create_tags(async_client: AsyncClient, setup_user_token_admin):
     # Vérification de la route /tags/add et /tags/all' qui crée et récupère les tags

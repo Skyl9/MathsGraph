@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
 from alembic import command
 from alembic.autogenerate.api import compare_metadata
 from alembic.config import Config
@@ -9,6 +10,8 @@ from sqlalchemy import create_engine, text
 
 from app.db.models import Base
 from tests.conftest import TEST_DB_CONFIG
+
+pytestmark = pytest.mark.integration
 
 ALEMBIC_TEST_SCHEMA = "alembic_test_schema"
 BACKEND_ROOT = Path(__file__).resolve().parents[2]

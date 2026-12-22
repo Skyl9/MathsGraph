@@ -6,12 +6,15 @@ Enchaîne séquentiellement :
 2. ruff        : lint Python (`ruff check .`)
 3. ruff-format : formatage Python (`ruff format --check .`)
 4. mypy        : typage statique (`mypy app/`)
-5. pytest      : suite de tests (`pytest tests/`)
+5. unit        : tests unitaires isolés (`pytest -m unit`)
+6. integration : tests d'intégration réels (`pytest -m integration`)
 
 Utilisation :
     uv run python scripts/verify.py
     uv run python scripts/verify.py --fix
     uv run python scripts/verify.py --no-tests
+    uv run python scripts/verify.py --step unit
+    uv run python scripts/verify.py --step integration
     uv run python scripts/verify.py --step ruff
 """
 
@@ -50,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-tests", action="store_true", help="Ignore l'étape pytest (contrôles statiques seuls).")
     parser.add_argument(
         "--step",
-        choices=("drift", "ruff", "ruff-format", "mypy", "pytest"),
+        choices=("drift", "ruff", "ruff-format", "mypy", "unit", "integration", "pytest"),
         help="Exécute uniquement l'étape demandée.",
     )
     args = parser.parse_args(argv)
@@ -70,13 +73,18 @@ def main(argv: list[str] | None = None) -> int:
         ("ruff", [PYTHON, "-m", "ruff", "check", "."]),
         ("ruff-format", [PYTHON, "-m", "ruff", "format", "--check", "."]),
         ("mypy", [PYTHON, "-m", "mypy", "app/"]),
-        ("pytest", [PYTHON, "-m", "pytest", "tests/"]),
+        ("unit", [PYTHON, "-m", "pytest", "-m", "unit", "--no-cov"]),
+        ("integration", [PYTHON, "-m", "pytest", "-m", "integration", "--no-cov"]),
     ]
 
-    if args.step:
+    if args.step == "pytest":
+        steps = [
+            ("pytest", [PYTHON, "-m", "pytest", "tests/"]),
+        ]
+    elif args.step:
         steps = [s for s in steps if s[0] == args.step]
     elif args.no_tests:
-        steps = [s for s in steps if s[0] != "pytest"]
+        steps = [s for s in steps if s[0] not in ("unit", "integration")]
 
     for name, cmd in steps:
         if not run_step(name, cmd):

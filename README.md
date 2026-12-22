@@ -99,12 +99,17 @@ Les instructions de démarrage frontend/backend et la cartographie Railway sont 
 
 Le projet utilise `pytest` avec une base de données de test jetable (isolation totale via `transaction.rollback()`).
 
-**Exécuter toute la suite de tests :**
+**Exécuter les tests unitaires isolés (sans PostgreSQL ni Redis) :**
 ```bash
-uv run pytest tests/
+uv run pytest -m unit --no-cov
 ```
 
-**Exécuter les tests avec le rapport de couverture :**
+**Exécuter les tests d'intégration (PostgreSQL requis) :**
+```bash
+uv run pytest -m integration --no-cov
+```
+
+**Exécuter toute la suite de tests avec le rapport de couverture :**
 ```bash
 uv run pytest tests/ --cov=app --cov-report=term-missing
 ```

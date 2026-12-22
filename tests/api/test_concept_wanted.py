@@ -4,6 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Concept, Category, Type, Source
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_get_wanted_concepts_empty(async_client: AsyncClient, db_session: AsyncSession):
     response = await async_client.get("/concepts/wanted")

@@ -7,6 +7,9 @@ from app.services.concept_service import ConceptService
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_concept_multi_authors_and_compat_field(
     async_client: AsyncClient,

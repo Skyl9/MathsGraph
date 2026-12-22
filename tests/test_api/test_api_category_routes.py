@@ -7,6 +7,9 @@ from app.db.models import Changeset, EntityVersion
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_get_one_category(async_client: AsyncClient, setup_test_categorie):
     """
