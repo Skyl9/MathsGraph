@@ -4,6 +4,9 @@ from app.core.exceptions import NotFoundException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_create_notification(db_session: AsyncSession, setup_test_user, setup_test_concept):
     user_id = setup_test_user["id"]

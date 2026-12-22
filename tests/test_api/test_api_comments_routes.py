@@ -7,6 +7,9 @@ from app.db.models import User
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_get_comments_empty(async_client: AsyncClient, setup_test_concept):
     """

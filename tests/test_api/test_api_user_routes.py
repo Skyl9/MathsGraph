@@ -1,6 +1,9 @@
 import pytest
 from httpx import AsyncClient
-from tests.utils import create_headers_token
+from tests.utils import auth_headers_for_user, create_headers_token
+
+
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.asyncio
@@ -131,19 +134,10 @@ async def test_delete_user_fav(async_client: AsyncClient, setup_test_user, setup
 
 
 @pytest.mark.asyncio
-async def test_delete_user_fav_forbidden(async_client: AsyncClient, setup_test_user, setup_fav_user):
+async def test_delete_user_fav_forbidden(async_client: AsyncClient, user_factory, setup_fav_user):
     # Appeler avec un token utilisateur lambda (pas admin) pour un autre utilisateur
-    from fastapi import Response
-    from tests.constants import TEST_PASSWORD, TEST_USER_NAME
-
-    # login with standard user
-    login_data = {"username": TEST_USER_NAME, "password": TEST_PASSWORD}
-    _ = Response()
-
-    # We need db_session, let's just make a POST to /token
-    response_login = await async_client.post("/token", data=login_data)
-    token = response_login.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+    other_user = await user_factory(role="user")
+    headers = auth_headers_for_user(other_user)
 
     concept_id = setup_fav_user["concept_id"]
     payload = {
@@ -198,14 +192,9 @@ async def test_add_user_fav(async_client: AsyncClient, setup_test_user, setup_te
 
 
 @pytest.mark.asyncio
-async def test_add_user_fav_forbidden(async_client: AsyncClient, setup_test_user, setup_test_concept):
-    from tests.constants import TEST_PASSWORD, TEST_USER_NAME
-
-    # login with standard user
-    login_data = {"username": TEST_USER_NAME, "password": TEST_PASSWORD}
-    response_login = await async_client.post("/token", data=login_data)
-    token = response_login.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+async def test_add_user_fav_forbidden(async_client: AsyncClient, user_factory, setup_test_concept):
+    other_user = await user_factory(role="user")
+    headers = auth_headers_for_user(other_user)
 
     concept_id = setup_test_concept["id"]
     payload = {

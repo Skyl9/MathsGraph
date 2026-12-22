@@ -9,6 +9,9 @@ from app.core.exceptions import NotFoundException, ForbiddenException, ConflictE
 from uuid import uuid4
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_draft_service_crud(db_session: AsyncSession, setup_test_user, setup_test_concept):
     service = DraftService(db_session)

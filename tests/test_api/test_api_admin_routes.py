@@ -4,7 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Type
-from tests.utils import create_headers_token
+from tests.utils import auth_headers_for_user, create_headers_token
+
+
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.asyncio
@@ -203,3 +206,32 @@ async def test_middleware_metrics_route_template_and_exclusions(
         mock_upsert.assert_called_once()
         assert mock_upsert.call_args.kwargs["endpoint"] == "/concepts/{concept_id}"
         assert mock_upsert.call_args.kwargs["method"] == "GET"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("GET", "/admin/stats"),
+        ("GET", "/admin/users"),
+        ("GET", "/admin/contents"),
+        ("GET", "/admin/analytics"),
+        ("POST", "/admin/recalculate-graph"),
+    ],
+)
+@pytest.mark.parametrize("actor,expected_status", [("anonymous", 401), ("user", 403)])
+async def test_admin_routes_reject_anonymous_and_standard_user(
+    async_client: AsyncClient,
+    user_factory,
+    method: str,
+    path: str,
+    actor: str,
+    expected_status: int,
+):
+    headers = {}
+    if actor == "user":
+        user = await user_factory(role="user")
+        headers = auth_headers_for_user(user)
+
+    response = await async_client.request(method, path, headers=headers)
+    assert response.status_code == expected_status
