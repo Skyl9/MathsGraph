@@ -83,6 +83,7 @@ jobs:
       with:
         name: coverage-unit
         path: .coverage.unit
+        include-hidden-files: true
         if-no-files-found: error
 
   integration:
@@ -163,6 +164,7 @@ jobs:
       with:
         name: coverage-integration
         path: .coverage.integration
+        include-hidden-files: true
         if-no-files-found: error
 
   test:
