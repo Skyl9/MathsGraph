@@ -7,6 +7,9 @@ from app.db.models import Relation, Concept
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_create_relation_success(
     async_client: AsyncClient, setup_two_concepts: dict, db_session: AsyncSession, setup_user_token_admin

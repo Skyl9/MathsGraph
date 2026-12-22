@@ -17,8 +17,12 @@ from app.db.models import (
     UserFavorite,
     concept_tags,
 )
+from app.core.redis_client import redis_db
 from app.services.relation_service import RelationService
 from tests.utils import create_headers_token
+
+
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.asyncio
@@ -167,8 +171,6 @@ async def test_update_concept_simple_field_success(
 
     # Vérifier qu'une entrée d'historique a été créée
     history_response = await async_client.get(f"/concepts/history/{concept_id}")
-    print(history_response)
-    print(history_response.json())
     history_data = history_response.json()
     assert history_data["success"] is True
     assert len(history_data["data"]) >= 1
@@ -200,15 +202,19 @@ async def test_update_concept_invalid_id(async_client: AsyncClient, setup_test_u
 
 @pytest.mark.asyncio
 async def test_rollback_concept_success(
-    async_client: AsyncClient, setup_full_test_concept, setup_test_user, setup_user_token_admin
+    async_client: AsyncClient,
+    setup_full_test_concept,
+    setup_test_user,
+    setup_user_token_admin,
+    isolate_concept_cache,
 ):
     """
     Teste la restauration d'une version précédente d'un concept.
-    Ceci dépend de l'historique créé par test_update_concept_simple_field_success.
     """
 
     headers = create_headers_token(setup_user_token_admin)
     concept_id = setup_full_test_concept["concept"]["id"]
+    await isolate_concept_cache(concept_id)
     original_name = setup_full_test_concept["concept"]["nom"]  # Nom initial du concept de la fixture
 
     # Étape 1: Mettre à jour le concept pour créer une entrée d'historique
@@ -534,10 +540,12 @@ async def test_update_foreign_names_normalized_and_timestamptz(
     setup_test_concept,
     setup_test_user,
     setup_user_token_admin,
+    isolate_concept_cache,
 ):
     """Vérifie le renommage foreign_names (translated_name, language_code) et date_modification TIMESTAMPTZ."""
     headers = create_headers_token(setup_user_token_admin)
     concept_id = setup_test_concept["id"]
+    await isolate_concept_cache(concept_id)
 
     res_patch = await async_client.patch(
         f"/concepts/{concept_id}",
@@ -559,3 +567,114 @@ async def test_update_foreign_names_normalized_and_timestamptz(
     concept_row = await db_session.get(Concept, concept_id)
     assert concept_row is not None
     assert concept_row.date_modification.tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_concept_cache_hit_invalidation_and_reread_fresh(
+    async_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    concept_factory,
+    setup_test_user,
+    setup_user_token_admin,
+):
+    """Vérifie le cycle complet : lecture DB -> hit cache -> vraie mutation PATCH -> relecture à jour."""
+    store: dict[str, str] = {}
+
+    async def fake_get(key: str) -> str | None:
+        return store.get(key)
+
+    async def fake_set(key: str, value: str, ex: int | None = None) -> bool:
+        store[key] = value
+        return True
+
+    async def fake_delete(*keys: str) -> int:
+        removed = 0
+        for key in keys:
+            if key in store:
+                del store[key]
+                removed += 1
+        return removed
+
+    async def fake_scan_iter(match: str):
+        prefix = match.rstrip("*")
+        for key in list(store):
+            if key.startswith(prefix):
+                yield key
+
+    monkeypatch.setattr(redis_db, "get", fake_get)
+    monkeypatch.setattr(redis_db, "set", fake_set)
+    monkeypatch.setattr(redis_db, "delete", fake_delete)
+    monkeypatch.setattr(redis_db, "scan_iter", fake_scan_iter)
+
+    concept = await concept_factory(nom="Concept Cache Cycle", enonce="Initial")
+    headers = create_headers_token(setup_user_token_admin)
+    store["mathgraph:data"] = '{"nodes": [], "edges": []}'
+
+    first_get = await async_client.get(f"/concepts/{concept.id}")
+    assert first_get.status_code == 200
+    assert first_get.json()["meta"]["source"] == "db"
+    assert f"mathgraph:concept:{concept.id}" in store
+
+    cached_get = await async_client.get(f"/concepts/{concept.id}")
+    assert cached_get.status_code == 200
+    assert cached_get.json()["meta"]["source"] == "cache"
+    assert cached_get.json()["data"]["enonce"] == "Initial"
+
+    patch_res = await async_client.patch(
+        f"/concepts/{concept.id}",
+        json={"field": "enonce", "value": "Mis à jour", "username": setup_test_user["username"]},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    assert f"mathgraph:concept:{concept.id}" not in store
+    assert "mathgraph:data" not in store
+
+    fresh_get = await async_client.get(f"/concepts/{concept.id}")
+    assert fresh_get.status_code == 200
+    assert fresh_get.json()["meta"]["source"] == "db"
+    assert fresh_get.json()["data"]["enonce"] == "Mis à jour"
+
+
+@pytest.mark.asyncio
+async def test_concept_get_and_patch_fallback_when_redis_unavailable(
+    async_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    concept_factory,
+    setup_test_user,
+    setup_user_token_admin,
+):
+    """Vérifie le repli gracieux sur PostgreSQL quand Redis est indisponible."""
+    import redis
+
+    async def fail_redis(*args, **kwargs):
+        raise redis.exceptions.ConnectionError("Redis indisponible")
+
+    async def fail_scan(*args, **kwargs):
+        if False:
+            yield ""
+        raise redis.exceptions.ConnectionError("Redis indisponible")
+
+    monkeypatch.setattr(redis_db, "get", fail_redis)
+    monkeypatch.setattr(redis_db, "set", fail_redis)
+    monkeypatch.setattr(redis_db, "delete", fail_redis)
+    monkeypatch.setattr(redis_db, "scan_iter", fail_scan)
+
+    concept = await concept_factory(nom="Concept Sans Redis", enonce="Avant")
+    headers = create_headers_token(setup_user_token_admin)
+
+    get_res = await async_client.get(f"/concepts/{concept.id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["meta"]["source"] == "db"
+    assert get_res.json()["data"]["enonce"] == "Avant"
+
+    patch_res = await async_client.patch(
+        f"/concepts/{concept.id}",
+        json={"field": "enonce", "value": "Après", "username": setup_test_user["username"]},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+
+    after_res = await async_client.get(f"/concepts/{concept.id}")
+    assert after_res.status_code == 200
+    assert after_res.json()["meta"]["source"] == "db"
+    assert after_res.json()["data"]["enonce"] == "Après"

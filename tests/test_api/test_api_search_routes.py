@@ -2,6 +2,9 @@ import pytest
 from httpx import AsyncClient
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_quick_search_success(async_client: AsyncClient, setup_test_concept):
     """
@@ -28,7 +31,6 @@ async def test_advanced_search_success(async_client: AsyncClient, setup_test_con
     }
 
     response = await async_client.post("/search/advanced", json=payload)
-    print(response.json())
     assert response.status_code == 201
     data = response.json()
 

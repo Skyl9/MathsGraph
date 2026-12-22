@@ -6,6 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Relation
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 @patch("app.api.routes.graph_routes.redis_db.get", new_callable=AsyncMock)
 @patch("app.api.routes.graph_routes.redis_db.set", new_callable=AsyncMock)

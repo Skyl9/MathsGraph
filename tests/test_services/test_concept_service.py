@@ -11,6 +11,9 @@ from app.schemas import UpdateConceptDict
 from app.core.exceptions import NotFoundException, ConflictException
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_get_concept_info_success(db_session: AsyncSession, setup_full_test_concept):
     service = ConceptService(db_session)

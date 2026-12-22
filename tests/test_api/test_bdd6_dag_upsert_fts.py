@@ -4,24 +4,25 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Alias, Concept, Position, Relation
+from app.db.models import Alias, Position, Relation
 from app.services.layout_service import LayoutService
 from tests.utils import create_headers_token
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.mark.asyncio
 async def test_relation_nature_and_deductive_cycle_guard(
-    async_client: AsyncClient, db_session: AsyncSession, setup_user_token_admin, setup_test_type
+    async_client: AsyncClient, db_session: AsyncSession, setup_user_token_admin, type_factory, concept_factory
 ):
     """Vérifie relation_nature, la contrainte chk_relations_type_nature et le contrôle anti-cycle déductif."""
     headers = create_headers_token(setup_user_token_admin)
-    type_id = setup_test_type["id"]
+    concept_type = await type_factory()
 
-    c_a = Concept(nom="Concept DAG A", enonce="Enonce A", type_id=type_id)
-    c_b = Concept(nom="Concept DAG B", enonce="Enonce B", type_id=type_id)
-    c_c = Concept(nom="Concept DAG C", enonce="Enonce C", type_id=type_id)
-    db_session.add_all([c_a, c_b, c_c])
-    await db_session.flush()
+    c_a = await concept_factory(nom="Concept DAG A", enonce="Enonce A", type_id=concept_type.id)
+    c_b = await concept_factory(nom="Concept DAG B", enonce="Enonce B", type_id=concept_type.id)
+    c_c = await concept_factory(nom="Concept DAG C", enonce="Enonce C", type_id=concept_type.id)
 
     # A -> B (deductive)
     res_ab = await async_client.post(
@@ -78,32 +79,17 @@ async def test_relation_nature_and_deductive_cycle_guard(
 
 
 @pytest.mark.asyncio
-async def test_layout_condensation_upsert_and_no_grille(db_session: AsyncSession, setup_test_type):
+async def test_layout_condensation_upsert_and_no_grille(
+    db_session: AsyncSession, type_factory, concept_factory, relation_factory
+):
     """Vérifie la condensation des arêtes horizontales dans arbre, l'UPSERT warm-start et l'absence de grille."""
-    type_id = setup_test_type["id"]
-    c1 = Concept(nom="Axiome Antique", enonce="E1", type_id=type_id, origin_year=-300)
-    c2 = Concept(nom="Theoreme Equiv 1", enonce="E2", type_id=type_id, origin_year=1650)
-    c3 = Concept(nom="Theoreme Equiv 2", enonce="E3", type_id=type_id, origin_year=1660)
-    db_session.add_all([c1, c2, c3])
-    await db_session.flush()
+    concept_type = await type_factory()
+    c1 = await concept_factory(nom="Axiome Antique", enonce="E1", type_id=concept_type.id, origin_year=-300)
+    c2 = await concept_factory(nom="Theoreme Equiv 1", enonce="E2", type_id=concept_type.id, origin_year=1650)
+    c3 = await concept_factory(nom="Theoreme Equiv 2", enonce="E3", type_id=concept_type.id, origin_year=1660)
 
-    db_session.add_all(
-        [
-            Relation(
-                concept_source=c1.id,
-                concept_cible=c2.id,
-                type_relation="implication",
-                relation_nature="deductive",
-            ),
-            Relation(
-                concept_source=c2.id,
-                concept_cible=c3.id,
-                type_relation="equivalence",
-                relation_nature="horizontal",
-            ),
-        ]
-    )
-    await db_session.flush()
+    await relation_factory(c1, c2, type_relation="implication")
+    await relation_factory(c2, c3, type_relation="equivalence")
 
     service = LayoutService(db_session)
     await service.recalculate_positions()
@@ -124,18 +110,14 @@ async def test_layout_condensation_upsert_and_no_grille(db_session: AsyncSession
 
 @pytest.mark.asyncio
 async def test_search_fts_and_pg_trgm_with_aliases(
-    async_client: AsyncClient, db_session: AsyncSession, setup_test_type
+    async_client: AsyncClient, db_session: AsyncSession, concept_factory
 ):
     """Vérifie la recherche FTS (search_vector) et pg_trgm avec fautes de frappe et alias."""
-    type_id = setup_test_type["id"]
-    concept = Concept(
+    concept = await concept_factory(
         nom="Théorème de Pythagore",
         enonce="Dans un triangle rectangle, le carré de l'hypoténuse vaut la somme des carrés des cathètes.",
         summary_intuitive="Relation géométrique fondamentale sur le triangle rectangle.",
-        type_id=type_id,
     )
-    db_session.add(concept)
-    await db_session.flush()
 
     alias = Alias(concept_id=concept.id, alias="Identité pythagoricienne")
     db_session.add(alias)

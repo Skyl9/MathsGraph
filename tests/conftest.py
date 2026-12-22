@@ -14,9 +14,10 @@ from app.core.redis_client import redis_db
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
 from app.db.database import get_db
-from app.db.models import Base, User
+from app.db.models import Base, Category, Concept, Mathematicien, Relation, Source, Type as ConceptType, User
 from app.main import app
 from app.services.comments_service import CommentsService
+from app.services.relation_service import infer_relation_nature
 from app.schemas.TokenType import TokenPayload
 from tests.constants import TEST_PASSWORD, TEST_USER_NAME, TEST_USER_EMAIL, ADMIN_USER_NAME, ADMIN_EMAIL, ADMIN_PASSWORD
 
@@ -195,6 +196,142 @@ async def user_factory(db_session: AsyncSession, password_hashes: dict[str, str]
         return user
 
     return create_user
+
+
+@pytest_asyncio.fixture
+async def type_factory(db_session: AsyncSession):
+    """Crée des types de concepts isolés sans commit forcé."""
+
+    async def create_type(*, name: str | None = None, requires_proof: bool = True) -> ConceptType:
+        suffix = uuid.uuid4().hex[:8]
+        concept_type = ConceptType(name=name or f"type-{suffix}", requires_proof=requires_proof)
+        db_session.add(concept_type)
+        await db_session.flush()
+        return concept_type
+
+    return create_type
+
+
+@pytest_asyncio.fixture
+async def category_factory(db_session: AsyncSession):
+    """Crée des catégories isolées sans commit forcé."""
+
+    async def create_category(*, nom: str | None = None) -> Category:
+        suffix = uuid.uuid4().hex[:8]
+        category = Category(nom=nom or f"categorie-{suffix}")
+        db_session.add(category)
+        await db_session.flush()
+        return category
+
+    return create_category
+
+
+@pytest_asyncio.fixture
+async def mathematicien_factory(db_session: AsyncSession):
+    """Crée des mathématiciens (auteurs) isolés sans commit forcé."""
+
+    async def create_mathematicien(*, nom: str | None = None) -> Mathematicien:
+        suffix = uuid.uuid4().hex[:8]
+        author = Mathematicien(nom=nom or f"mathematicien-{suffix}")
+        db_session.add(author)
+        await db_session.flush()
+        return author
+
+    return create_mathematicien
+
+
+@pytest_asyncio.fixture
+async def source_factory(db_session: AsyncSession):
+    """Crée des sources bibliographiques isolées sans commit forcé."""
+
+    async def create_source(
+        *,
+        titre: str | None = None,
+        auteur: str = "Auteur Test",
+        annee: int | None = 2020,
+        url: str | None = None,
+        type: str = "livre",
+    ) -> Source:
+        suffix = uuid.uuid4().hex[:8]
+        source = Source(
+            titre=titre or f"Source {suffix}",
+            auteur=auteur,
+            annee=annee,
+            url=url,
+            type=type,
+        )
+        db_session.add(source)
+        await db_session.flush()
+        return source
+
+    return create_source
+
+
+@pytest_asyncio.fixture
+async def concept_factory(db_session: AsyncSession, type_factory):
+    """Crée des concepts isolés avec un type par défaut si non précisé."""
+
+    async def create_concept(
+        *,
+        nom: str | None = None,
+        enonce: str = "Énoncé de test",
+        demonstration: str | None = None,
+        verification: bool = False,
+        type_id: int | None = None,
+        category_id: int | None = None,
+        origin_year: int | None = None,
+        year_precision: str = "unknown",
+        summary_intuitive: str | None = None,
+        historical_context: str | None = None,
+    ) -> Concept:
+        suffix = uuid.uuid4().hex[:8]
+        resolved_type_id = type_id if type_id is not None else (await type_factory()).id
+        concept = Concept(
+            nom=nom or f"Concept {suffix}",
+            enonce=enonce,
+            demonstration=demonstration,
+            verification=verification,
+            type_id=resolved_type_id,
+            category_id=category_id,
+            origin_year=origin_year,
+            year_precision=year_precision,
+            summary_intuitive=summary_intuitive,
+            historical_context=historical_context,
+        )
+        db_session.add(concept)
+        await db_session.flush()
+        return concept
+
+    return create_concept
+
+
+@pytest_asyncio.fixture
+async def relation_factory(db_session: AsyncSession):
+    """Crée des relations typées entre concepts avec inférence automatique de relation_nature."""
+
+    async def create_relation(
+        source: Concept | int,
+        target: Concept | int,
+        *,
+        type_relation: str = "implication",
+        relation_nature: str | None = None,
+        description: str | None = None,
+    ) -> Relation:
+        source_id = source.id if isinstance(source, Concept) else source
+        target_id = target.id if isinstance(target, Concept) else target
+        nature = relation_nature or infer_relation_nature(type_relation)
+        relation = Relation(
+            concept_source=source_id,
+            concept_cible=target_id,
+            type_relation=type_relation,
+            relation_nature=nature,
+            description=description,
+        )
+        db_session.add(relation)
+        await db_session.flush()
+        return relation
+
+    return create_relation
 
 
 @pytest_asyncio.fixture
